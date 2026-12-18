@@ -1,0 +1,89 @@
+﻿
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mD:/mini project final[39m
+
+ [32m✓[39m tests/phase5/phase5.test.ts [2m([22m[2m30 tests[22m[2m)[22m[33m 11220[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T01: Engine 1: enqueue task with a fake executor: QUEUED -> RUNNING -> SUCCEEDED, events verify [33m317[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T05: Task A locks [x,y], Task B locks [y,x]: no deadlock, locks table never contains a partial set [33m377[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T07: 6 tasks on distinct resources: at most 4 RUNNING simultaneously; all 6 succeed [33m359[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T09: Executor 5xx retries with backoff up to 3 attempts, then FAILED ENGINE3_UNAVAILABLE [33m559[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T30: Demo seed (twice): first run succeeds; second run refuses; integrity checks I01-I06 pass [33m351[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T20: Repeat the same POST /api/putaways with the same key returns identical result, one put-away [33m1987[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T24: Stop Engine 1 -> 503 ENGINE1_UNAVAILABLE; restart -> repeat with same key succeeds [33m1096[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T25: Task retries on Engine 3 temporary failure and completes cleanly [33m337[2mms[22m[39m
+ [32m✓[39m tests/phase8/phase8.test.ts [2m([22m[2m26 tests[22m[2m)[22m[33m 8189[2mms[22m[39m
+ [32m✓[39m tests/phase6/phase6.test.ts [2m([22m[2m21 tests[22m[2m)[22m[33m 10478[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 6 Manual Orders & Stock Reservations Tests[2m > [22mP6-T18: Integrity checks after create/cancel mix pass completely [33m316[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 6 Manual Orders & Stock Reservations Tests[2m > [22mPhase 6 Live HTTP Stack Tests[2m > [22mP6-T14: Restart Engine 3 and Engine 1: list and detail return identical data [33m2400[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 6 Manual Orders & Stock Reservations Tests[2m > [22mPhase 6 Live HTTP Stack Tests[2m > [22mP6-T17: Engine 1 stopped: POST /api/orders returns 503 ENGINE1_UNAVAILABLE; restart succeeds [33m980[2mms[22m[39m
+ [32m✓[39m tests/phase7/phase7.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 12429[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 7 Assignment & Route Optimization Tests[2m > [22mP7-T18: Integrity check I10 and earlier checks pass [33m601[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 7 Assignment & Route Optimization Tests[2m > [22mPhase 7 Live HTTP Stack Tests[2m > [22mP7-T16: Engine 2 stopped: assign returns 503 ENGINE2_UNAVAILABLE; order remains RESERVED [33m922[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 7 Assignment & Route Optimization Tests[2m > [22mPhase 7 Live HTTP Stack Tests[2m > [22mP7-T17: Restart all services: mission, route, and stops are preserved identically [33m3654[2mms[22m[39m
+ [32m✓[39m tests/phase9/phase9.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 5723[2mms[22m[39m
+ [32m✓[39m tests/phase2/phase2.test.ts [2m([22m[2m20 tests[22m[2m)[22m[33m 7756[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 2 Inventory Core Tests[2m > [22mP2-T04: stockIn beyond capacity -> CAPACITY_EXCEEDED; unchanged [33m330[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 2 Inventory Core Tests[2m > [22mP2-T05: stockIn into BLOCKED bin / DAMAGED bin / MAINTENANCE shelf / recount_required bin -> BIN_NOT_RECEIVABLE [33m415[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 2 Inventory Core Tests[2m > [22mP2-T17: API reads on fixtures: summary, bins, movements, layout, search; RBAC [33m1238[2mms[22m[39m
+ [32m✓[39m tests/integration/auditChain.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 2810[2mms[22m[39m
+ [32m✓[39m tests/phase4/phase4.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 7291[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 4 Engine 2 Smart Allocation Tests[2m > [22mP4-T16: Gateway endpoint tests: qty > staged / unknown line / PICKER role / Engine 2 stopped [33m2217[2mms[22m[39m
+ [32m✓[39m tests/phase1/phase1.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 8792[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T01: Migrate empty temp DB twice [33m335[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T03: Run base seed [33m482[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T04: Run seed twice without errors or duplicate rows [33m559[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T05: Load nav graph, BFS from DOCK reaches all 34 nodes [33m486[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T06: UPDATE / DELETE on audit_log aborts with AUDIT_LOG_IS_APPEND_ONLY [33m338[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T07: Login correct / wrong password / GET /auth/me with token [33m1190[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T10: Call Engine 3 /internal/v1/products without internal token -> 401 [33m406[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T11: nextRef x3 in committed txs; then one in a tx that throws -> no gaps [33m361[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T12: runIdempotent: same key+body twice / same key different body / handler throws then retry [33m366[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T13: verify:integrity on freshly seeded DB exits 0 (SKIP allowed) [33m480[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T14: db:backup - new file in backups/, opens read-only, row counts equal source [33m498[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 1 Foundation Tests[2m > [22mP1-T15: startStack() - all four services healthy, GET /api/health shows all ok [33m899[2mms[22m[39m
+ [32m✓[39m tests/integration/packFlow.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 1338[2mms[22m[39m
+ [32m✓[39m tests/phase3/phase3.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 6712[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 3 Receiving Tests[2m > [22mP3-T06 & P3-T07 & P3-T08: Idempotency enforcement via API [33m1112[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase 3 Receiving Tests[2m > [22mP3-T11: Restart Engine 3 (harness) then read receipts/staged -> Identical data (persistence) [33m1466[2mms[22m[39m
+ [32m✓[39m tests/integration/inboundFefo.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 1189[2mms[22m[39m
+ [32m✓[39m tests/integration/customerCheckout.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 3128[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase CP3: Customer Checkout into Existing WMS[2m > [22m1. Customer Checkout & WMS Order Integration (CP3-T1 & CP3-T2)[2m > [22mcreates exactly one WMS order with correct reservations, channel, and snapshot [33m315[2mms[22m[39m
+   [33m[2m✓[22m[39m Phase CP3: Customer Checkout into Existing WMS[2m > [22m4. Engine 3 HTTP Endpoints[2m > [22mPOST /internal/v1/customer/orders creates customer order over HTTP [33m328[2mms[22m[39m
+ [32m✓[39m tests/integration/replenishReslot.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 1147[2mms[22m[39m
+ [32m✓[39m tests/integration/customerRequests.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 3793[2mms[22m[39m
+ [32m✓[39m tests/integration/customerAuth.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 1776[2mms[22m[39m
+ [32m✓[39m tests/phase6-feed/phase6_feed.test.ts [2m([22m[2m16 tests[22m[2m)[22m[90m 6[2mms[22m[39m
+ [32m✓[39m tests/unit/stateMachine.test.ts [2m([22m[2m24 tests[22m[2m)[22m[90m 5[2mms[22m[39m
+ [32m✓[39m tests/integration/storefrontCatalogue.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 1513[2mms[22m[39m
+ [32m✓[39m tests/phase8-shortcuts/phase8_shortcuts.test.ts [2m([22m[2m17 tests[22m[2m)[22m[90m 6[2mms[22m[39m
+ [32m✓[39m tests/phase9-hardening/phase9_hardening.test.ts [2m([22m[2m13 tests[22m[2m)[22m[90m 8[2mms[22m[39m
+ [32m✓[39m tests/integration/exceptionLoop.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 194[2mms[22m[39m
+ [32m✓[39m tests/phase3-twin/phase3_twin.test.ts [2m([22m[2m15 tests[22m[2m)[22m[90m 20[2mms[22m[39m
+ [32m✓[39m tests/integration/rbac.test.ts [2m([22m[2m22 tests[22m[2m)[22m[90m 79[2mms[22m[39m
+ [32m✓[39m tests/integration/ledgerFlow.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 894[2mms[22m[39m
+ [32m✓[39m tests/phase0/phase0.test.ts [2m([22m[2m14 tests[22m[2m)[22m[90m 4[2mms[22m[39m
+ [32m✓[39m tests/phase2-floorplan/phase2_floorplan.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 3[2mms[22m[39m
+ [32m✓[39m tests/integration/customerSecurityE2E.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 1903[2mms[22m[39m
+ [32m✓[39m tests/unit/ledgerProperty.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 332[2mms[22m[39m
+   [33m[2m✓[22m[39m P4-T6: Ledger Property Tests[2m > [22mexecutes 200 randomized valid movements across 5 bins and 2 SKUs; asserts reconcile(db).ok === true and zeroSumOk === true [33m331[2mms[22m[39m
+ [32m✓[39m tests/integration/adjustments.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 345[2mms[22m[39m
+ [32m✓[39m tests/unit/barcodesAndConfig.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 299[2mms[22m[39m
+ [32m✓[39m tests/integration/pickFlow.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 180[2mms[22m[39m
+ [32m✓[39m tests/phase4-twin/phase4_twin.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 5[2mms[22m[39m
+ [32m✓[39m tests/unit/permissions.test.ts [2m([22m[2m12 tests[22m[2m)[22m[90m 4[2mms[22m[39m
+ [32m✓[39m tests/unit/postLedger.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 824[2mms[22m[39m
+ [32m✓[39m tests/phase7-labels/phase7_labels.test.ts [2m([22m[2m11 tests[22m[2m)[22m[90m 5[2mms[22m[39m
+ [32m✓[39m tests/phase1-shell/phase1_shell.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 5[2mms[22m[39m
+ [32m✓[39m tests/unit/dto.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 171[2mms[22m[39m
+ [32m✓[39m tests/integration/lease.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 171[2mms[22m[39m
+ [32m✓[39m tests/integration/noReroute.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 172[2mms[22m[39m
+ [32m✓[39m tests/integration/countBlind.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 175[2mms[22m[39m
+ [32m✓[39m tests/phase5-stresslab/phase5_stresslab.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 88[2mms[22m[39m
+ [32m✓[39m tests/integration/claimRace.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 173[2mms[22m[39m
+ [32m✓[39m tests/unit/noDirectStockWrites.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 111[2mms[22m[39m
+ [32m✓[39m tests/integration/escalation.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 169[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m45 passed[39m[22m[90m (45)[39m
+[2m      Tests [22m [1m[32m475 passed[39m[22m[90m (475)[39m
+[2m   Start at [22m 12:05:43
+[2m   Duration [22m 116.34s[2m (transform 1.16s, setup 0ms, collect 5.78s, tests 101.63s, environment 6ms, prepare 2.85s)[22m
+

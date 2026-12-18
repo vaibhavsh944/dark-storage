@@ -1,0 +1,7 @@
+﻿KPI E2 Placement Recommend (10 runs): avg=8.41ms, max=21.22ms
+KPI E4 Dashboard Load (10 runs): avg=4.91ms, max=15.84ms
+KPI E3 Ledger Reconcile: 2.54ms -> {"ok":true,"zeroSumOk":true,"mismatches":[],"drift_count":0,"drifts":[]}
+KPI E3 Audit Chain Verify: 5.10ms -> {"ok":true,"checked":285,"brokenAtSeq":null,"headHash":"0ec16caca978c755f6cde6011886f1267ecceb488d7bbf3d56d9b08e7bbfd476"}
+Pairwise E4->E1 GET /api/tasks: 5.51ms, total=undefined
+Pairwise E4->E3->E2 Picker Mission MIS-0018: 3.89ms, status=COMPLETED, alg=HELD_KARP, dist=46
+UAT Web (5173): 200 | Customer Portal (5174): 200 | Storefront Catalog items: 22
