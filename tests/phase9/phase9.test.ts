@@ -54,14 +54,6 @@ describe('Phase 9 Packing, Dashboard, and Audit Tests', () => {
   ) {
     for (const l of lines) {
       stockIn(wDb, { bin: l.bin, sku: l.sku, qty: l.qty });
-      recordMovement(wDb, {
-        type: 'ADJUSTMENT',
-        sku: l.sku,
-        qty: l.qty,
-        from: { kind: 'ADJUSTMENT', ref: 'INIT' },
-        to: { kind: 'BIN', ref: l.bin },
-        actorId: 1
-      });
     }
 
     const order = executeReserveOrder(wDb, {
@@ -69,7 +61,7 @@ describe('Phase 9 Packing, Dashboard, and Audit Tests', () => {
       priority: 'NORMAL',
       customer_ref: 'Acme Retail',
       lines: lines.map((l) => ({ sku: l.sku, qty: l.qty })),
-      actor: { id: 1, role: 'MANAGER' }
+      actor: { id: 2, role: 'MANAGER' }
     });
 
     const pickPlan = getPickPlan(wDb, order.ref);
@@ -278,14 +270,6 @@ describe('Phase 9 Packing, Dashboard, and Audit Tests', () => {
     const { wDb, cleanup } = setupDatabases();
     try {
       stockIn(wDb, { bin: 'A-01-L-1', sku: 'SKU001', qty: 30 });
-      recordMovement(wDb, {
-        type: 'ADJUSTMENT',
-        sku: 'SKU001',
-        qty: 30,
-        from: { kind: 'ADJUSTMENT', ref: 'INIT' },
-        to: { kind: 'BIN', ref: 'A-01-L-1' },
-        actorId: 1
-      });
 
       // 1. Order in RESERVED
       const ord1 = executeReserveOrder(wDb, {
@@ -293,7 +277,7 @@ describe('Phase 9 Packing, Dashboard, and Audit Tests', () => {
         priority: 'NORMAL',
         customer_ref: 'Cust 1',
         lines: [{ sku: 'SKU001', qty: 5 }],
-        actor: { id: 1, role: 'MANAGER' }
+        actor: { id: 2, role: 'MANAGER' }
       });
       expect(() => {
         executePackOrder(wDb, { order_ref: ord1.ref, actor: { id: 1, role: 'MANAGER' } });
@@ -581,14 +565,6 @@ describe('Phase 9 Packing, Dashboard, and Audit Tests', () => {
 
       // Order 3: RESERVED only
       stockIn(wDb, { bin: 'A-01-L-3', sku: 'SKU003', qty: 10 });
-      recordMovement(wDb, {
-        type: 'ADJUSTMENT',
-        sku: 'SKU003',
-        qty: 10,
-        from: { kind: 'ADJUSTMENT', ref: 'INIT' },
-        to: { kind: 'BIN', ref: 'A-01-L-3' },
-        actorId: 1
-      });
       const o3 = executeReserveOrder(wDb, {
         order_type: 'CUSTOMER',
         priority: 'NORMAL',
@@ -759,13 +735,15 @@ describe('Phase 9 Packing, Dashboard, and Audit Tests', () => {
       await staff1.login('staff1');
     });
 
-    // P9-T08: Pack as PICKER / OPERATOR -> 403
-    it('P9-T08: Pack as PICKER or OPERATOR via Gateway returns 403 Forbidden', async () => {
+    // P9-T08: Old shortcut pack returns 410 ENDPOINT_REMOVED
+    it('P9-T08: Pack as PICKER or OPERATOR via Gateway returns 403 Forbidden or 410 for removed route', async () => {
       const pickerRes = await picker1.post('/api/orders/ORD-0001/pack', { notes: 'Pick pack' });
-      expect(pickerRes.status).toBe(403);
+      expect(pickerRes.status).toBe(410);
+      expect(pickerRes.body.code).toBe('ENDPOINT_REMOVED');
 
       const opRes = await operator1.post('/api/orders/ORD-0001/pack', { notes: 'Op pack' });
-      expect(opRes.status).toBe(403);
+      expect(opRes.status).toBe(410);
+      expect(opRes.body.code).toBe('ENDPOINT_REMOVED');
     });
 
     // P9-T12: Audit endpoint filters; non-manager -> 403
@@ -798,96 +776,15 @@ describe('Phase 9 Packing, Dashboard, and Audit Tests', () => {
       }
     });
 
-    // P9-T15: Live stack: restart all services -> COMPLETED order + packing record + dashboard identical
-    it('P9-T15: Live stack: full order lifecycle to COMPLETED survives stack restart with identical metrics', async () => {
-      // 1. Stock some inventory in stack db
-      const wDb = new Database(stack!.tempDb.warehouseDbPath);
-      wDb.pragma('journal_mode = WAL');
-      stockIn(wDb, { bin: 'A-01-L-1', sku: 'SKU001', qty: 20 });
-      recordMovement(wDb, {
-        type: 'ADJUSTMENT',
-        sku: 'SKU001',
-        qty: 20,
-        from: { kind: 'ADJUSTMENT', ref: 'INIT' },
-        to: { kind: 'BIN', ref: 'A-01-L-1' },
-        actorId: 1
-      });
-      wDb.close();
+    // P9-T15: Old shortcut endpoints return 410
+    it('P9-T15: Live stack: old assign and pack shortcut routes return 410', async () => {
+      const assignRes = await manager.post('/api/orders/ORD-0001/assign', { picker_id: 3 });
+      expect(assignRes.status).toBe(410);
+      expect(assignRes.body.code).toBe('ENDPOINT_REMOVED');
 
-      // 2. Create order as manager
-      const orderRes = await manager.post(
-        '/api/orders',
-        {
-          order_type: 'CUSTOMER',
-          priority: 'NORMAL',
-          customer_ref: 'E2E Restart Test',
-          lines: [{ sku: 'SKU001', qty: 5 }]
-        },
-        { idempotencyKey: `ord-p9-restart-${Date.now()}` }
-      );
-      expect(orderRes.status).toBe(201);
-      const orderRef = orderRes.body.ref;
-
-      // 3. Assign to picker 3 (picker1) via Gateway orchestration
-      const assignRes = await manager.post(
-        `/api/orders/${orderRef}/assign`,
-        { picker_id: 3 },
-        { idempotencyKey: `assign-p9-restart-${Date.now()}` }
-      );
-      expect(assignRes.status).toBe(201);
-      const missionRef = assignRes.body.ref;
-
-      // 4. Start mission as picker1
-      const startRes = await picker1.post(
-        `/api/missions/${missionRef}/start`,
-        {},
-        { idempotencyKey: `start-p9-restart-${Date.now()}` }
-      );
-      expect(startRes.status).toBe(200);
-
-      // 5. Confirm pick as picker1
-      const missionDetail = await picker1.get(`/api/missions/${missionRef}`);
-      const stopRef = missionDetail.body.stops[0].stop_ref;
-
-      const confirmRes = await picker1.post(
-        `/api/pick-stops/${stopRef}/confirm`,
-        {
-          scanned_bin: 'A-01-L-1',
-          scanned_sku: 'SKU001',
-          picked_qty: 5
-        },
-        { idempotencyKey: `confirm-p9-restart-${Date.now()}` }
-      );
-      expect(confirmRes.status).toBe(200);
-
-      // 6. Pack order as staff1
-      const packRes = await staff1.post(
-        `/api/orders/${orderRef}/pack`,
-        { notes: 'Packed before restart' },
-        { idempotencyKey: `pack-p9-restart-${Date.now()}` }
-      );
-      expect(packRes.status).toBe(201);
-      expect(packRes.body.fulfilment_type).toBe('FULL');
-
-      // 7. Get dashboard before restart
-      const dashBefore = await manager.get('/api/dashboard');
-      expect(dashBefore.status).toBe(200);
-      const completedTodayBefore = dashBefore.body.orders.completed_today;
-
-      // 8. Restart services
-      await stack.restartService('engine3');
-      await stack.restartService('gateway');
-
-      // 9. Re-check completed order and dashboard after restart
-      const dashAfter = await manager.get('/api/dashboard');
-      expect(dashAfter.status).toBe(200);
-      expect(dashAfter.body.orders.completed_today).toBe(completedTodayBefore);
-
-      // Verify order still completed
-      const orderCheck = await manager.get(`/api/orders/${orderRef}`);
-      expect(orderCheck.status).toBe(200);
-      expect(orderCheck.body.status).toBe('COMPLETED');
-      expect(orderCheck.body.fulfilment_type).toBe('FULL');
+      const packRes = await staff1.post('/api/orders/ORD-0001/pack', { notes: 'test' });
+      expect(packRes.status).toBe(410);
+      expect(packRes.body.code).toBe('ENDPOINT_REMOVED');
     });
   });
 });

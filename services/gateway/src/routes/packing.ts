@@ -37,6 +37,21 @@ packingRouter.post('/open', requirePerm('pack:execute'), async (req: Request, re
   }
 });
 
+// GET /api/packing/active (pack:execute)
+packingRouter.get('/active', requirePerm('pack:execute'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const bench = req.query.bench || 'BENCH-1';
+    const result = await callEngine3({
+      method: 'GET',
+      path: `/internal/v1/packing/active?bench=${encodeURIComponent(String(bench))}`,
+      requestId: req.requestId
+    });
+    res.status(result.status).json(result.data);
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/packing/sessions/:id (pack:execute)
 packingRouter.get('/sessions/:id', requirePerm('pack:execute'), async (req: Request, res: Response, next: NextFunction) => {
   try {

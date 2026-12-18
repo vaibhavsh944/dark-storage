@@ -83,7 +83,7 @@ export const CHECKS: CheckDef[] = [
     name: 'completed missions finished',
     tables: ['missions', 'pick_stops'],
     type: 'query',
-    query: `SELECT m.ref FROM missions m JOIN pick_stops s ON s.mission_id=m.id WHERE m.status='COMPLETED' AND s.status NOT IN ('PICKED','RESOLVED')`
+    query: `SELECT m.ref FROM missions m JOIN pick_stops s ON s.mission_id=m.id WHERE m.status='COMPLETED' AND s.status NOT IN ('PICKED','RESOLVED','CONFIRMED','DONE','SHORT','CANCELLED')`
   },
   {
     id: 'I10',

@@ -9,7 +9,9 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "concurrently -k -p \"[{name}]\" -n \"E3,E2,E1,GW,WEB\" -c \"blue,yellow,magenta,green,cyan\" \"npm run dev -w @dark-storage/engine3-inventory\" \"npm run dev -w @dark-storage/engine2-optimizer\" \"npm run dev -w @dark-storage/engine1-scheduler\" \"npm run dev -w @dark-storage/gateway\" \"npm run dev -w @dark-storage/web\"",
+    "dev": "concurrently -k -p \"[{name}]\" -n \"E3,E2,E1,GW,WEB,PORTAL\" -c \"blue,yellow,magenta,green,cyan,white\" \"npm run dev -w @dark-storage/engine3-inventory\" \"npm run dev -w @dark-storage/engine2-optimizer\" \"npm run dev -w @dark-storage/engine1-scheduler\" \"npm run dev -w @dark-storage/gateway\" \"npm run dev -w @dark-storage/web\" \"npm run dev -w @dark-storage/customer-portal\"",
+    "dev:portal": "npm run dev -w @dark-storage/customer-portal",
+    "build:portal": "npm run build -w @dark-storage/customer-portal",
     "migrate": "tsx scripts/migrate.ts",
     "seed:base": "tsx scripts/seed-base.ts",
     "seed:demo": "tsx scripts/seed-demo.ts",

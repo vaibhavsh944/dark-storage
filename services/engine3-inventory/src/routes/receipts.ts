@@ -216,6 +216,8 @@ export function createReceiptsRouter(db: Database.Database): Router {
           r.status,
           r.supplier,
           r.reference_no,
+          r.po_ref,
+          r.asn_ref,
           r.notes,
           r.received_at,
           r.created_at,
@@ -230,6 +232,8 @@ export function createReceiptsRouter(db: Database.Database): Router {
         status: string;
         supplier: string | null;
         reference_no: string | null;
+        po_ref: string | null;
+        asn_ref: string | null;
         notes: string | null;
         received_at: string;
         created_at: string;
@@ -252,7 +256,13 @@ export function createReceiptsRouter(db: Database.Database): Router {
           rl.qty_received,
           rl.qty_put_away,
           (rl.qty_received - rl.qty_put_away) as qty_staged,
-          rl.movement_ref
+          rl.movement_ref,
+          rl.lot_code,
+          rl.mfg_date,
+          rl.expiry_date,
+          rl.qc_status,
+          rl.damaged_qty,
+          rl.discrepancy_reason
         FROM receipt_lines rl
         JOIN products p ON p.sku = rl.sku
         WHERE rl.receipt_id = ?

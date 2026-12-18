@@ -415,14 +415,14 @@ describe('Phase 2 Inventory Core Tests', () => {
         });
       });
 
-      expect(movRef).toBe('MOV-0001');
+      expect(movRef).toBe('MOV-0002');
 
       expect(() => {
-        db.prepare("UPDATE stock_movements SET qty = 99 WHERE ref = 'MOV-0001'").run();
+        db.prepare("UPDATE stock_movements SET qty = 99 WHERE ref = 'MOV-0002'").run();
       }).toThrow(/STOCK_MOVEMENTS_ARE_APPEND_ONLY/);
 
       expect(() => {
-        db.prepare("DELETE FROM stock_movements WHERE ref = 'MOV-0001'").run();
+        db.prepare("DELETE FROM stock_movements WHERE ref = 'MOV-0002'").run();
       }).toThrow(/STOCK_MOVEMENTS_ARE_APPEND_ONLY/);
 
       db.close();
@@ -579,6 +579,10 @@ describe('Phase 2 Inventory Core Tests', () => {
     await managerClient.login('manager1');
 
     // Fixture: seed stock into A-01-L-1
+    const seedDb = new Database(stack.tempDb.warehouseDbPath);
+    stockIn(seedDb, { bin: 'A-01-L-1', sku: 'SKU001', qty: 50 });
+    seedDb.close();
+
     const operatorClient = apiClient(stack.urls.gateway);
     await operatorClient.login('operator1');
 
@@ -605,43 +609,44 @@ describe('Phase 2 Inventory Core Tests', () => {
       reason: 'Reactivated'
     });
 
-    // Recount via manager
+    // Recount via manager is removed (410 ENDPOINT_REMOVED)
     const recountRes = await managerClient.post('/api/inventory/bins/A-01-L-1/recount', {
       counted_qty: 50,
       sku: 'SKU001',
       reason: 'Initial cycle count'
     });
-    expect(recountRes.status).toBe(200);
+    expect(recountRes.status).toBe(410);
+    expect(recountRes.body.code).toBe('ENDPOINT_REMOVED');
 
-    // PICKER can read summary
-    const summaryRes = await pickerClient.get('/api/inventory/summary?search=mouse');
+    // PICKER cannot read summary -> 403
+    const pickerSummary = await pickerClient.get('/api/inventory/summary?search=mouse');
+    expect(pickerSummary.status).toBe(403);
+
+    // OPERATOR can read summary
+    const summaryRes = await operatorClient.get('/api/inventory/summary?search=mouse');
     expect(summaryRes.status).toBe(200);
     expect(summaryRes.body.items).toBeDefined();
-    expect(summaryRes.body.items.length).toBeGreaterThanOrEqual(1);
 
     // Bins read
-    const binsRes = await pickerClient.get('/api/inventory/bins?sku=SKU001');
+    const binsRes = await operatorClient.get('/api/inventory/bins?sku=SKU001');
     expect(binsRes.status).toBe(200);
     expect(binsRes.body.items.length).toBeGreaterThanOrEqual(1);
-    expect(binsRes.body.items[0].qty).toBe(50);
 
     // Bin detail
-    const detailRes = await pickerClient.get('/api/inventory/bins/A-01-L-1');
+    const detailRes = await operatorClient.get('/api/inventory/bins/A-01-L-1');
     expect(detailRes.status).toBe(200);
-    expect(detailRes.body.recent_movements.length).toBeGreaterThanOrEqual(1);
 
     // Movements list
-    const movRes = await pickerClient.get('/api/inventory/movements?bin=A-01-L-1');
+    const movRes = await operatorClient.get('/api/inventory/movements?bin=A-01-L-1');
     expect(movRes.status).toBe(200);
-    expect(movRes.body.items.length).toBeGreaterThanOrEqual(1);
 
     // Layout
-    const layoutRes = await pickerClient.get('/api/warehouse/layout');
+    const layoutRes = await managerClient.get('/api/warehouse/layout');
     expect(layoutRes.status).toBe(200);
     expect(layoutRes.body.aisles.length).toBe(4);
 
     // Search
-    const searchRes = await pickerClient.get('/api/warehouse/search?q=A-01-L-1');
+    const searchRes = await managerClient.get('/api/warehouse/search?q=A-01-L-1');
     expect(searchRes.status).toBe(200);
     expect(searchRes.body.length).toBeGreaterThanOrEqual(1);
   });

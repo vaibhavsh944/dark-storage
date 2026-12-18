@@ -1,18 +1,24 @@
 import Database from 'better-sqlite3';
-import { DomainError, shelfOfBin } from '@dark-storage/shared';
+import { DomainError, AppError, shelfOfBin } from '@dark-storage/shared';
 import { runTx } from '../db/tx.js';
-import { recordMovement } from './inventoryRepo.js';
+import { stockIn, stockOut, recordMovement } from './inventoryRepo.js';
 import { postLedger } from '../ledger/postLedger.js';
+import { assertBinFree } from './exceptionsRepo.js';
+import { createFloorTask } from './floorTasksRepo.js';
 
 import { nextRef } from './ids.js';
 import { recordAudit } from './audit.js';
 import { insertOutboxEvent } from './outbox.js';
+import { checkAndRestockRequests } from './customerRequestsRepo.js';
 
 export interface ExecutePutawayParams {
   receipt_line_id: number;
   dest_bin: string;
   qty: number;
   recommended_bin?: string;
+  reason_code?: string;
+  reasonCode?: string;
+  note?: string;
   actor: {
     id: number;
     display_name: string;
@@ -66,8 +72,17 @@ export function executePutaway(db: Database.Database, params: ExecutePutawayPara
     });
   }
 
-  // 3. Selection mode
-  const mode = recommended_bin && recommended_bin === dest_bin ? 'RECOMMENDED' : 'MANUAL';
+  // 3. Selection mode & Manual Override validation
+  const reasonCode = params.reason_code || params.reasonCode;
+  const isOverride = Boolean(recommended_bin && recommended_bin !== dest_bin);
+  if (isOverride) {
+    if (!reasonCode || !params.note || !params.note.trim()) {
+      throw new AppError('REASON_REQUIRED', 400, 'Reason code and note are required when overriding recommended putaway bin');
+    }
+    assertBinFree(db, dest_bin);
+  }
+
+  const mode = isOverride ? 'MANUAL' : 'RECOMMENDED';
 
   // 4. Find lot from STAGED
   const stagedBal = db.prepare(`
@@ -151,6 +166,40 @@ export function executePutaway(db: Database.Database, params: ExecutePutawayPara
   db.prepare('UPDATE receipts SET status = ? WHERE id = ?').run(newReceiptStatus, line.receipt_id);
 
   // 9. Audit and Outbox events
+  if (isOverride) {
+    recordAudit(db, {
+      actor_id: actor.id,
+      action: 'PUTAWAY_OVERRIDE',
+      entity_type: 'PUTAWAY',
+      entity_id: putawayRef,
+      reason_code: reasonCode,
+      note: params.note,
+      after: {
+        receipt_ref: line.receipt_ref,
+        sku: line.sku,
+        qty,
+        recommended_bin,
+        dest_bin,
+        reason_code: reasonCode,
+        note: params.note
+      }
+    });
+
+    if (recommended_bin && (reasonCode === 'BIN_FULL' || reasonCode === 'BIN_BLOCKED')) {
+      createFloorTask(
+        db,
+        {
+          type: 'COUNT',
+          binCode: recommended_bin,
+          sku: line.sku,
+          priority: 100,
+          createdBy: actor.display_name || String(actor.id),
+          payload: { note: `Putaway override on recommended bin ${recommended_bin}: ${reasonCode} - ${params.note}` }
+        }
+      );
+    }
+  }
+
   recordAudit(db, {
     actor_id: actor.id,
     action: 'PUTAWAY_COMPLETED',
@@ -187,6 +236,11 @@ export function executePutaway(db: Database.Database, params: ExecutePutawayPara
     }
   });
 
+  try {
+    checkAndRestockRequests(db, line.sku);
+  } catch {
+    // non-fatal demand signal update
+  }
 
   // 10. Return putaway detail
   return {

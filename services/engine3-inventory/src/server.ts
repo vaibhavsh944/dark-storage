@@ -30,6 +30,16 @@ import { createAuditRouter } from './routes/audit.js';
 import { createLedgerRouter } from './routes/ledger.js';
 import { createFloorTasksRouter } from './routes/floorTasks.js';
 import { createDispatchRouter } from './routes/dispatch.js';
+import { createExceptionsRouter } from './routes/exceptions.js';
+import { createAdjustmentsRouter } from './routes/adjustments.js';
+import { createPurchaseOrdersRouter } from './routes/purchaseOrders.js';
+import { createRtvRouter } from './routes/rtv.js';
+import { createReplenishmentRouter } from './routes/replenishment.js';
+import { createReslotRouter } from './routes/reslot.js';
+import { createCustomerAuthRouter } from './routes/customerAuth.js';
+import { createStorefrontRouter } from './routes/storefront.js';
+import { createCustomerOrdersRouter } from './routes/customerOrders.js';
+import { createCustomerRequestsRouter } from './routes/customerRequests.js';
 import { startBackgroundJobs, stopBackgroundJobs } from './jobs/index.js';
 
 export function createApp(db: Database.Database): Express {
@@ -60,6 +70,17 @@ export function createApp(db: Database.Database): Express {
   app.use(createAuditRouter(db));
   app.use(createLedgerRouter(db));
   app.use(createDispatchRouter(db));
+  app.use(createExceptionsRouter(db));
+  app.use(createAdjustmentsRouter(db));
+  app.use('/internal/v1/purchase-orders', createPurchaseOrdersRouter(db));
+  app.use('/internal/v1/rtv', createRtvRouter(db));
+  app.use(createReplenishmentRouter(db));
+  app.use(createReslotRouter(db));
+  app.use(createCustomerAuthRouter(db));
+  app.use(createStorefrontRouter(db));
+  app.use('/internal/v1/customer/orders', createCustomerOrdersRouter(db));
+  app.use('/internal/v1/customer', createCustomerRequestsRouter(db));
+  app.use('/internal/v1/customer-requests', createCustomerRequestsRouter(db));
 
   // Error handler
   app.use(errorHandler);

@@ -166,3 +166,28 @@ pickStopsRouter.post(
     }
   }
 );
+
+// POST /api/pick-stops/:stopRef/report-exception (exception:raise)
+pickStopsRouter.post(
+  '/:stopRef/report-exception',
+  requirePerm('exception:raise'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const actor = req.user
+        ? { id: req.user.id, role: req.user.role, username: req.user.username, display_name: req.user.name }
+        : null;
+
+      const result = await callEngine3({
+        method: 'POST',
+        path: `/internal/v1/pick-stops/${encodeURIComponent(req.params.stopRef)}/report-exception`,
+        requestId: req.requestId,
+        actor,
+        body: req.body,
+      });
+
+      res.status(result.status).json(result.data);
+    } catch (err) {
+      next(err);
+    }
+  }
+);

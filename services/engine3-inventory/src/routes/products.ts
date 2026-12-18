@@ -23,7 +23,7 @@ export function createProductsRouter(db: Database.Database): Router {
 
       const offset = (page - 1) * page_size;
       const items = db.prepare(`
-        SELECT sku, name, category, storage_class, unit, max_receive_qty, active, created_at
+        SELECT sku, name, category, storage_class, unit, max_receive_qty, price_paise, active, created_at
         FROM products
         ${whereClause}
         ORDER BY sku ASC

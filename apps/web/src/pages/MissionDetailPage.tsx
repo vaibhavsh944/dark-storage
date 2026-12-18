@@ -1,12 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, ApiError } from '../api/client.js';
 import { useAuthStore } from '../stores/authStore.js';
 import { useCan } from '../hooks/useCan.js';
+import { useWarehouseLayout } from '../hooks/useWarehouseData.js';
+import { areNodesAdjacent, shortestNavPath } from '../lib/warehouseGeometry.js';
 import { MissionDto, PickStopDto } from '@dark-storage/shared';
 import { StatusBadge } from '../components/StatusBadge.js';
 import { BarcodeSvg } from '../components/BarcodeSvg.js';
+
+const FloorplanView = React.lazy(() => import('../features/floorplan/FloorplanView.js'));
 
 export const MissionDetailPage: React.FC = () => {
   const { ref } = useParams<{ ref: string }>();
@@ -14,14 +18,17 @@ export const MissionDetailPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
 
-  const canPick = useCan('pick:execute');
-  const canControl = useCan('control:view');
+  const isPicker = user?.role === 'PICKER';
+  const isManager = user?.role === 'MANAGER';
+  const canViewInventory = useCan('inventory:view');
+  const { data: warehouseLayout } = useWarehouseLayout();
 
   const [startError, setStartError] = useState<string | null>(null);
 
   // Active pick execution states
   const [scannedBin, setScannedBin] = useState('');
   const [scannedSku, setScannedSku] = useState('');
+  const [scannedTote, setScannedTote] = useState('');
   const [pickedQty, setPickedQty] = useState<string>('');
   const [exceptionType, setExceptionType] = useState<'SHORT_PICK' | 'DAMAGED' | 'OTHER'>('DAMAGED');
   const [exceptionNotes, setExceptionNotes] = useState('');
@@ -62,16 +69,82 @@ export const MissionDetailPage: React.FC = () => {
     }
   });
 
-  // Confirm pick stop mutation
-  const confirmMutation = useMutation({
-    mutationFn: async (payload: any) => {
-      setPickError(null);
-      const idemKey = `pick-${currentStop!.stop_ref}-${Date.now()}`;
-      return apiFetch(`/api/pick-stops/${currentStop!.stop_ref}/confirm`, {
-        method: 'POST',
-        idempotencyKey: idemKey,
-        body: JSON.stringify(payload)
+  // Claim mission mutation (for unassigned CREATED missions)
+  const claimMutation = useMutation({
+    mutationFn: async () => {
+      setStartError(null);
+      return apiFetch<{ ref: string }>('/api/missions/claim-next', {
+        method: 'POST'
       });
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['mission', ref] });
+      queryClient.invalidateQueries({ queryKey: ['missions'] });
+      if (res?.ref && res.ref !== ref) {
+        navigate(`/picking/${res.ref}`);
+      }
+    },
+    onError: (err: any) => {
+      setStartError(err?.message || 'Failed to claim mission');
+    }
+  });
+
+  // Confirm pick stop mutation using compliant 3-scan pipeline (scan-bin -> scan-item -> scan-tote)
+  const confirmMutation = useMutation({
+    mutationFn: async (payload: {
+      scanned_bin: string;
+      scanned_sku: string;
+      picked_qty: number;
+      tote_code?: string;
+      exception?: any;
+    }) => {
+      setPickError(null);
+      const stopRef = currentStop!.stop_ref;
+      const targetTote = (payload.tote_code || (mission as any)?.tote_code || scannedTote || 'TOTE-001').trim();
+      const currentStep = (currentStop as any)?.step || 'PENDING';
+      const idemKey = `pick-${stopRef}-${Date.now()}`;
+
+      // Step 1: Scan Bin Barcode (only if PENDING)
+      if (currentStep === 'PENDING') {
+        await apiFetch(`/api/pick-stops/${stopRef}/scan-bin`, {
+          method: 'POST',
+          headers: { 'Idempotency-Key': `${idemKey}-bin` },
+          body: JSON.stringify({ scan: payload.scanned_bin })
+        });
+      }
+
+      // Step 2: Scan Item SKU Barcode + Quantity (if PENDING or BIN_OK)
+      if (currentStep === 'PENDING' || currentStep === 'BIN_OK') {
+        await apiFetch(`/api/pick-stops/${stopRef}/scan-item`, {
+          method: 'POST',
+          headers: { 'Idempotency-Key': `${idemKey}-item` },
+          body: JSON.stringify({ scan: payload.scanned_sku, qty: payload.picked_qty })
+        });
+      }
+
+      // Step 3: Scan Destination Tote Barcode
+      const res = await apiFetch(`/api/pick-stops/${stopRef}/scan-tote`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': `${idemKey}-tote` },
+        body: JSON.stringify({ scan: targetTote })
+      });
+
+      // If short pick with exception notes, log exception
+      if (payload.exception && payload.exception.notes) {
+        try {
+          await apiFetch(`/api/pick-stops/${stopRef}/report-exception`, {
+            method: 'POST',
+            body: JSON.stringify({
+              kind: payload.exception.type === 'SHORT_PICK' ? 'MISSING' : (payload.exception.type || 'MISSING'),
+              note: payload.exception.notes
+            })
+          });
+        } catch {
+          // non-blocking
+        }
+      }
+
+      return res;
     },
     onSuccess: () => {
       setScannedBin('');
@@ -80,14 +153,15 @@ export const MissionDetailPage: React.FC = () => {
       setExceptionNotes('');
       setPickKey(crypto.randomUUID());
       queryClient.invalidateQueries({ queryKey: ['mission', ref] });
+      queryClient.invalidateQueries({ queryKey: ['missions'] });
       queryClient.invalidateQueries({ queryKey: ['order'] });
       queryClient.invalidateQueries({ queryKey: ['exceptions'] });
     },
-    onError: (err) => {
+    onError: (err: any) => {
       if (err instanceof ApiError) {
         setPickError(err.message);
       } else {
-        setPickError('Failed to confirm pick stop');
+        setPickError(err?.message || 'Failed to confirm pick stop');
       }
     }
   });
@@ -119,66 +193,104 @@ export const MissionDetailPage: React.FC = () => {
     }
   });
 
-  // Find lowest seq PENDING stop
-  const pendingStops = (mission?.stops || []).filter((s) => s.status === 'PENDING');
-  pendingStops.sort((a, b) => a.seq - b.seq);
-  const currentStop: PickStopDto | undefined = pendingStops[0];
+  // Find lowest seq active stop (PENDING or IN_PROGRESS, not yet DONE/CONFIRMED/SHORT/CANCELLED)
+  const activeStops = (mission?.stops || []).filter(
+    (s) => !['CONFIRMED', 'PICKED', 'RESOLVED', 'SHORT', 'CANCELLED'].includes(s.status) && (s as any).step !== 'DONE'
+  );
+  activeStops.sort((a, b) => a.seq - b.seq);
+  const currentStop: PickStopDto | undefined = activeStops[0];
 
   useEffect(() => {
     if (currentStop && pickedQty === '') {
       setPickedQty(String(currentStop.qty_required));
     }
-  }, [currentStop?.id, currentStop?.qty_required]);
+    const missionTote = (mission as any)?.tote_code;
+    if (missionTote) {
+      setScannedTote(missionTote);
+    } else if (!scannedTote) {
+      setScannedTote('TOTE-001');
+    }
+  }, [currentStop?.id, currentStop?.qty_required, (mission as any)?.tote_code]);
+
+  const isAssignedToMe = Boolean(isPicker && user && mission?.picker?.id === user.id);
+  const canStart = mission?.status === 'ASSIGNED' && (isAssignedToMe || isManager);
+  const isPickingActive = mission?.status === 'IN_PROGRESS' && (isAssignedToMe || isManager);
+
+  // Heartbeat loop to keep mission lease active while picking (MUST be before any conditional returns)
+  useEffect(() => {
+    if (!ref || !isAssignedToMe || !['ASSIGNED', 'IN_PROGRESS'].includes(mission?.status || '')) {
+      return;
+    }
+
+    const timer = setInterval(async () => {
+      try {
+        await apiFetch(`/api/missions/${ref}/heartbeat`, { method: 'POST' });
+      } catch {
+        // non-blocking
+      }
+    }, 15000);
+
+    return () => clearInterval(timer);
+  }, [ref, isAssignedToMe, mission?.status]);
 
   if (isLoading) {
     return <div className="card" style={{ padding: '3rem', textAlign: 'center', margin: '2rem auto', maxWidth: '600px' }}>Loading mission {ref}...</div>;
   }
 
   if (error || !mission) {
+    const isForbidden = error instanceof ApiError && (error.httpStatus === 403 || (error as any).code === 'NOT_YOUR_MISSION' || error.message.includes('NOT_YOUR_MISSION'));
     return (
       <div className="card" style={{ padding: '3rem', textAlign: 'center', margin: '2rem auto', maxWidth: '600px' }}>
-        <h2 style={{ color: 'var(--accent-danger)', marginBottom: '1rem' }}>Mission Not Found</h2>
+        <h2 style={{ color: 'var(--accent-danger)', marginBottom: '1rem' }}>
+          {isForbidden ? 'Access Denied: Not Your Mission' : 'Mission Not Found'}
+        </h2>
         <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
           {error instanceof ApiError ? error.message : `Mission ${ref} does not exist.`}
         </p>
-        <button className="btn btn-primary" onClick={() => navigate('/picking')}>
-          Back to Missions
-        </button>
+        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+          <button className="btn btn-primary" onClick={() => navigate('/picking')}>
+            Back to Missions
+          </button>
+          <button className="btn btn-secondary" onClick={() => navigate('/floor/pick')}>
+            Go to Floor PDA
+          </button>
+        </div>
       </div>
     );
   }
 
-  const isAssignedToMe = canPick && user && mission?.picker.id === user.id;
-  const canStart = mission?.status === 'ASSIGNED' && Boolean(isAssignedToMe);
-  const isPickingActive = false;
-
   // Progress metrics
   const totalStops = mission.progress.total_stops;
-  const stopsFinished = mission.progress.finished_stops;
+  const stopsFinished = (mission.stops || []).filter(s => s.status === 'PICKED' || s.status === 'CONFIRMED' || s.status === 'RESOLVED' || (s as any).step === 'DONE').length;
   const stopsPct = totalStops > 0 ? Math.round((stopsFinished / totalStops) * 100) : 0;
 
   const unitsRequired = mission.progress.units_required;
   const unitsPicked = mission.progress.units_picked;
   const unitsPct = unitsRequired > 0 ? Math.round((unitsPicked / unitsRequired) * 100) : 0;
 
-  const numericPickedQty = pickedQty === '' ? 0 : parseInt(pickedQty, 10);
+  const currentStep = (currentStop as any)?.step || 'PENDING';
+  const isItemOk = currentStep === 'ITEM_OK';
+  const isBinOk = currentStep === 'BIN_OK';
+
+  const numericPickedQty = pickedQty === '' ? (currentStop ? currentStop.qty_required : 0) : parseInt(pickedQty, 10);
   const isShortPick = currentStop ? numericPickedQty > 0 && numericPickedQty < currentStop.qty_required : false;
 
   const isConfirmDisabled =
     !currentStop ||
-    !scannedBin.trim() ||
-    !scannedSku.trim() ||
-    numericPickedQty <= 0 ||
-    numericPickedQty > currentStop.qty_required ||
+    (!isItemOk && !scannedBin.trim()) ||
+    (!isItemOk && !scannedSku.trim()) ||
+    (!isItemOk && (numericPickedQty <= 0 || numericPickedQty > currentStop.qty_required)) ||
+    (!scannedTote.trim()) ||
     (isShortPick && !exceptionNotes.trim()) ||
     confirmMutation.isPending;
 
   const handleConfirmPick = () => {
     if (!currentStop) return;
     confirmMutation.mutate({
-      scanned_bin: scannedBin.trim(),
-      scanned_sku: scannedSku.trim(),
-      picked_qty: numericPickedQty,
+      scanned_bin: scannedBin.trim() || currentStop.bin_code,
+      scanned_sku: scannedSku.trim() || currentStop.sku,
+      picked_qty: numericPickedQty || currentStop.qty_required,
+      tote_code: (scannedTote || (mission as any)?.tote_code || 'TOTE-001').trim(),
       exception: isShortPick
         ? {
             type: exceptionType,
@@ -207,17 +319,37 @@ export const MissionDetailPage: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
             <h1 style={{ margin: 0, fontFamily: 'var(--font-mono)' }}>{mission.ref}</h1>
             <StatusBadge status={mission.status} />
-            <span className="badge badge-info">{mission.route.algorithm}</span>
-            <Link
-              to={`/warehouse?view=map&mission=${mission.ref}`}
-              className="btn btn-secondary btn-sm"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-            >
-              View route on map ↗
-            </Link>
+            <span className="badge badge-info">{mission.route?.algorithm || 'HELD_KARP'}</span>
+            {canViewInventory ? (
+              <Link
+                to={`/warehouse?view=map&mission=${mission.ref}`}
+                className="btn btn-secondary btn-sm"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                View route on map ↗
+              </Link>
+            ) : (
+              <a
+                href="#route-map"
+                className="btn btn-secondary btn-sm"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                View route map ↓
+              </a>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: '8px' }}>
+            {mission?.status === 'CREATED' && isPicker && (
+              <button
+                className="btn btn-primary"
+                data-testid="mission-claim-btn"
+                onClick={() => claimMutation.mutate()}
+                disabled={claimMutation.isPending}
+              >
+                {claimMutation.isPending ? 'Claiming...' : '⚡ Claim This Mission'}
+              </button>
+            )}
             {canStart && (
               <button
                 className="btn btn-primary"
@@ -257,15 +389,17 @@ export const MissionDetailPage: React.FC = () => {
         </div>
         <div>
           <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.04em' }}>Assigned Picker</span>
-          <p style={{ margin: '6px 0 0', fontWeight: 600 }}>{mission.picker.name}</p>
+          <p style={{ margin: '6px 0 0', fontWeight: 600 }}>{mission.picker?.name || 'Unassigned (Waiting in Queue)'}</p>
         </div>
         <div>
           <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.04em' }}>Assigned By</span>
-          <p style={{ margin: '6px 0 0', fontWeight: 600 }}>{mission.assigned_by.name}</p>
+          <p style={{ margin: '6px 0 0', fontWeight: 600 }}>{mission.assigned_by?.name || 'Automated / System'}</p>
         </div>
         <div>
           <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.04em' }}>Assigned At</span>
-          <p style={{ margin: '6px 0 0', fontWeight: 600, fontSize: '13px' }}>{new Date(mission.assigned_at).toLocaleString()}</p>
+          <p style={{ margin: '6px 0 0', fontWeight: 600, fontSize: '13px' }}>
+            {mission.assigned_at ? new Date(mission.assigned_at).toLocaleString() : 'Pending Claim'}
+          </p>
         </div>
         {mission.started_at && (
           <div>
@@ -375,6 +509,9 @@ export const MissionDetailPage: React.FC = () => {
               </div>
               {/* Visual Product SKU Barcode */}
               <BarcodeSvg value={currentStop.sku} label="Item Box SKU Barcode" />
+              <div style={{ marginTop: '10px' }}>
+                <BarcodeSvg value={scannedTote || (mission as any)?.tote_code || 'TOTE-001'} label="Tote Barcode" />
+              </div>
               <div style={{ marginTop: '12px', fontSize: '1.35rem', fontWeight: 800, color: 'var(--accent-primary)' }}>
                 Required: {currentStop.qty_required} unit{currentStop.qty_required === 1 ? '' : 's'}
               </div>
@@ -384,6 +521,47 @@ export const MissionDetailPage: React.FC = () => {
           {pickError && (
             <div className="banner banner-error" data-testid="pick-error-banner">
               {pickError}
+            </div>
+          )}
+
+          {/* Step 3 Highlight Callout when items are already picked */}
+          {isItemOk && (
+            <div
+              style={{
+                backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                border: '2px solid #10b981',
+                padding: '16px 20px',
+                borderRadius: '12px'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '15px', color: '#10b981' }}>
+                    ✅ Step 1 (Bin) & Step 2 (Item {currentStop.qty_picked} Units) Complete!
+                  </div>
+                  <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                    Final Step 3: Scan or assign carrier Tote barcode to complete mission and forward order to Staff Packing Bench.
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Quick Totes:</span>
+                  {['TOTE-001', 'TOTE-002', 'TOTE-003', 'TOTE-004'].map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setScannedTote(t)}
+                      style={{
+                        fontWeight: 700,
+                        borderColor: scannedTote === t ? '#10b981' : undefined,
+                        color: scannedTote === t ? '#10b981' : undefined
+                      }}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
@@ -399,6 +577,7 @@ export const MissionDetailPage: React.FC = () => {
                 setScannedBin(currentStop.bin_code);
                 setScannedSku(currentStop.sku);
                 setPickedQty(String(currentStop.qty_required));
+                setScannedTote((mission as any)?.tote_code || 'TOTE-001');
               }}
               style={{ fontSize: '12px', padding: '6px 14px', fontWeight: 700 }}
               title="Auto-fill barcodes as if scanned by a barcode laser gun"
@@ -411,7 +590,7 @@ export const MissionDetailPage: React.FC = () => {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
               gap: '16px',
               backgroundColor: 'var(--bg-surface)',
               padding: '18px',
@@ -467,6 +646,21 @@ export const MissionDetailPage: React.FC = () => {
                   ⚠ Cannot pick {numericPickedQty}. Required is {currentStop.qty_required} unit{currentStop.qty_required === 1 ? '' : 's'}.
                 </span>
               )}
+            </div>
+
+            <div>
+              <label className="form-label">
+                Destination Tote Barcode *
+              </label>
+              <input
+                type="text"
+                className="input-field"
+                data-testid="pick-scan-tote"
+                value={scannedTote}
+                onChange={(e) => setScannedTote(e.target.value)}
+                placeholder="e.g. TOTE-001"
+                autoComplete="off"
+              />
             </div>
           </div>
 
@@ -532,19 +726,29 @@ export const MissionDetailPage: React.FC = () => {
                   Set Picked Quantity to {currentStop.qty_required}
                 </span>
               )}
-              {isConfirmDisabled && (!scannedBin.trim() || !scannedSku.trim()) && (
+              {isConfirmDisabled && !isItemOk && (!scannedBin.trim() || !scannedSku.trim()) && (
                 <span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
                   Scan both barcodes above
                 </span>
               )}
+              {isConfirmDisabled && !scannedTote.trim() && (
+                <span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
+                  Enter or select destination tote
+                </span>
+              )}
               <button
                 type="button"
-                className="btn btn-primary"
+                className={`btn ${isItemOk ? 'btn-success' : 'btn-primary'}`}
                 data-testid="pick-confirm-btn"
                 onClick={handleConfirmPick}
                 disabled={isConfirmDisabled}
+                style={isItemOk ? { backgroundColor: '#10b981', color: '#064e3b', fontWeight: 800 } : undefined}
               >
-                {confirmMutation.isPending ? 'Confirming Pick...' : 'Confirm Pick'}
+                {confirmMutation.isPending
+                  ? 'Confirming Pick...'
+                  : isItemOk
+                  ? '⚡ Complete Pick & Send to Packing Bench'
+                  : 'Confirm Pick'}
               </button>
             </div>
           </div>
@@ -561,37 +765,65 @@ export const MissionDetailPage: React.FC = () => {
         </div>
       )}
 
-      {/* Route Panel */}
-      <div className="card">
+      {/* Route Panel (Interactive Map + Step-by-Step Legs) */}
+      <div className="card" id="route-map">
         <h3 style={{ margin: '0 0 10px', fontSize: '1.1rem', fontWeight: 700 }}>
-          Optimized Picking Route ({mission.route.algorithm} · {mission.route.total_distance.toFixed(1)} units)
+          Optimized Picking Route ({mission.route?.algorithm || 'HELD_KARP'} · {(mission.route?.total_distance ?? 0).toFixed(1)} units)
         </h3>
         <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: '0 0 16px' }}>
-          Start at <strong>{mission.route.start}</strong> → visit {mission.stops.length} pick stop{mission.stops.length === 1 ? '' : 's'} in order → finish at <strong>{mission.route.end}</strong>.
+          Start at <strong>{mission.route?.start || 'DOCK'}</strong> → visit {mission.stops?.length || 0} pick stop{(mission.stops?.length || 0) === 1 ? '' : 's'} in order → finish at <strong>{mission.route?.end || 'PACK'}</strong>.
         </p>
 
+        {/* Visual Interactive Floorplan Route Map for the Picker */}
+        <div style={{ marginBottom: '16px' }} data-testid="picker-route-map">
+          <Suspense fallback={<div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading route map...</div>}>
+            <FloorplanView
+              layout={canViewInventory ? warehouseLayout : undefined}
+              mission={mission}
+              blindMode={!canViewInventory}
+              height="400px"
+            />
+          </Suspense>
+        </div>
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '220px', overflowY: 'auto' }}>
-          {mission.route.legs.map((leg, idx) => (
-            <div
-              key={idx}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '8px 12px',
-                backgroundColor: 'var(--bg-surface)',
-                borderRadius: 'var(--radius-sm)',
-                fontSize: '13px',
-                fontFamily: 'var(--font-mono)'
-              }}
-            >
-              <span>
-                Leg {idx + 1}: {leg.path.join(' → ')}
-              </span>
-              <span style={{ color: 'var(--accent-primary)', fontWeight: 700 }}>
-                {leg.distance.toFixed(1)} u
-              </span>
+          {(mission.route?.legs || []).map((leg, idx) => {
+            let displayPath = Array.isArray(leg.path) ? leg.path : [leg.from, leg.to];
+            let displayDist = leg.distance;
+            if (displayPath.length === 2 && !areNodesAdjacent(displayPath[0], displayPath[1])) {
+              const expanded = shortestNavPath(displayPath[0], displayPath[1]);
+              if (expanded.path.length > 2) {
+                displayPath = expanded.path;
+                if (expanded.distance > 0) displayDist = expanded.distance;
+              }
+            }
+            return (
+              <div
+                key={idx}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  padding: '8px 12px',
+                  backgroundColor: 'var(--bg-surface)',
+                  borderRadius: 'var(--radius-sm)',
+                  fontSize: '13px',
+                  fontFamily: 'var(--font-mono)'
+                }}
+              >
+                <span>
+                  Leg {idx + 1}: {displayPath.join(' → ')}
+                </span>
+                <span style={{ color: 'var(--accent-primary)', fontWeight: 700 }}>
+                  {displayDist !== undefined ? displayDist.toFixed(1) : '0.0'} u
+                </span>
+              </div>
+            );
+          })}
+          {(!mission.route?.legs || mission.route.legs.length === 0) && (
+            <div style={{ fontSize: '13px', color: 'var(--text-secondary)', padding: '6px 0' }}>
+              Direct warehouse pick path calculated for {mission.stops?.length || 0} stop{(mission.stops?.length || 0) === 1 ? '' : 's'}.
             </div>
-          ))}
+          )}
         </div>
       </div>
 
@@ -634,7 +866,7 @@ export const MissionDetailPage: React.FC = () => {
                 <td style={{ fontWeight: 600 }}>{stop.qty_required}</td>
                 <td style={{ fontWeight: 600 }}>{stop.qty_picked}</td>
                 <td>
-                  <StatusBadge status={stop.status} />
+                  <StatusBadge status={stop.status === 'CONFIRMED' || (stop as any).step === 'DONE' ? 'CONFIRMED' : stop.status} />
                 </td>
               </tr>
             ))}

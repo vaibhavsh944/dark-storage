@@ -24,6 +24,7 @@ const TRANSITIONS: Record<Machine, Transition[]> = {
   ORDER: [
     { from: 'DRAFT', event: 'assign', to: 'ASSIGNED', perms: ['mission:claim'] },
     { from: 'RESERVED', event: 'assign', to: 'ASSIGNED', perms: ['mission:claim'] },
+    { from: 'PICKING', event: 'assign', to: 'PICKING', perms: ['mission:claim'] },
     { from: 'ASSIGNED', event: 'start_pick', to: 'PICKING', perms: ['pick:execute'] },
     { from: 'ASSIGNED', event: 'unassign', to: 'RESERVED', perms: ['mission:reassign'] },
     { from: 'PICKING', event: 'unassign', to: 'RESERVED', perms: ['mission:reassign'] },

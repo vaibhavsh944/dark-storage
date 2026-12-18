@@ -957,15 +957,18 @@ describe('Phase 6 Manual Orders & Stock Reservations Tests', () => {
       await stack!.restart('engine1');
     });
 
-    // P6-T20 HTTP: PICKER can read orders
-    it('P6-T20 HTTP: PICKER role can read GET /api/orders and GET /api/orders/:ref', async () => {
-      const listRes = await picker.get('/api/orders');
+    // P6-T20 HTTP: PICKER role is forbidden from GET /api/orders; MANAGER can read
+    it('P6-T20 HTTP: PICKER role is forbidden from GET /api/orders; MANAGER can read', async () => {
+      const pickerRes = await picker.get('/api/orders');
+      expect(pickerRes.status).toBe(403);
+
+      const listRes = await manager.get('/api/orders');
       expect(listRes.status).toBe(200);
       expect(Array.isArray(listRes.body.orders)).toBe(true);
 
       if (listRes.body.orders.length > 0) {
         const firstRef = listRes.body.orders[0].ref;
-        const detailRes = await picker.get(`/api/orders/${firstRef}`);
+        const detailRes = await manager.get(`/api/orders/${firstRef}`);
         expect(detailRes.status).toBe(200);
         expect(detailRes.body.ref).toBe(firstRef);
       }

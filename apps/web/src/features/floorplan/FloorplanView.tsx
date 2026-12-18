@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { WarehouseLayoutResponse, ShelfLayout, BinLayout } from '../../hooks/useWarehouseData.js';
 import { MissionDto } from '@dark-storage/shared';
-import { NODES, EDGES, shelfRect } from '../../lib/warehouseGeometry.js';
+import { NODES, EDGES, shelfRect, STATIC_SHELVES } from '../../lib/warehouseGeometry.js';
 import { shelfAggregateVisualState, VISUAL_STATE_COLORS } from '../../lib/binVisual.js';
 import { flattenRoute, RoutePoint } from '../../lib/routeGeometry.js';
 import { ProductLabel } from '../../components/ProductLabel.js';
@@ -10,6 +10,8 @@ export interface FloorplanViewProps {
   layout?: WarehouseLayoutResponse;
   mission?: MissionDto | null;
   locateQuery?: string;
+  blindMode?: boolean;
+  height?: string;
 }
 
 interface ViewBox {
@@ -29,7 +31,9 @@ const DEFAULT_VIEWBOX: ViewBox = {
 export const FloorplanView: React.FC<FloorplanViewProps> = ({
   layout,
   mission,
-  locateQuery = ''
+  locateQuery = '',
+  blindMode = false,
+  height = '620px'
 }) => {
   // Navigation & Viewport State
   const [viewBox, setViewBox] = useState<ViewBox>(DEFAULT_VIEWBOX);
@@ -50,9 +54,21 @@ export const FloorplanView: React.FC<FloorplanViewProps> = ({
   const [pickerPos, setPickerPos] = useState<{ x: number; y: number } | null>(null);
   const [animKey, setAnimKey] = useState(0);
 
-  // 1. Flatten all 48 shelves across 4 aisles into a lookup list
+  // 1. Flatten all 48 shelves across 4 aisles into a lookup list (with blind static fallback)
   const allShelves = useMemo(() => {
-    if (!layout || !layout.aisles) return [];
+    if (!layout || !layout.aisles || blindMode) {
+      return STATIC_SHELVES.map((s) => ({
+        code: s.code,
+        aisle: s.aisle,
+        bay: s.bay,
+        side: s.side,
+        status: 'ACTIVE',
+        storage_class: 'STANDARD',
+        x: s.x,
+        y: s.y,
+        bins: [] as BinLayout[]
+      }));
+    }
     const list: Array<ShelfLayout & { aisle: string }> = [];
     for (const a of layout.aisles) {
       for (const s of a.shelves) {
@@ -60,7 +76,7 @@ export const FloorplanView: React.FC<FloorplanViewProps> = ({
       }
     }
     return list;
-  }, [layout]);
+  }, [layout, blindMode]);
 
   // 2. Compute Flattened Route and Completed/Remaining Subsets
   const flattened = useMemo(() => {
@@ -78,8 +94,10 @@ export const FloorplanView: React.FC<FloorplanViewProps> = ({
     }
 
     const stops = mission.stops;
-    const pending = stops.filter((s) => s.status === 'PENDING').sort((a, b) => a.seq - b.seq);
-    const finished = stops.filter((s) => s.status !== 'PENDING').sort((a, b) => a.seq - b.seq);
+    const isStopDone = (s: any) =>
+      ['CONFIRMED', 'PICKED', 'RESOLVED', 'SHORT', 'CANCELLED'].includes(s.status) || s.step === 'DONE';
+    const pending = stops.filter((s) => !isStopDone(s)).sort((a, b) => a.seq - b.seq);
+    const finished = stops.filter((s) => isStopDone(s)).sort((a, b) => a.seq - b.seq);
 
     const nextPending = pending[0] || null;
 
@@ -218,26 +236,33 @@ export const FloorplanView: React.FC<FloorplanViewProps> = ({
     } catch {}
   };
 
-  const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
-    e.preventDefault();
-    if (!svgRef.current) return;
-    const svgRect = svgRef.current.getBoundingClientRect();
-    if (svgRect.width === 0 || svgRect.height === 0) return;
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
 
-    const zoomFactor = e.deltaY > 0 ? 1.12 : 0.88;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const svgRect = svg.getBoundingClientRect();
+      if (svgRect.width === 0 || svgRect.height === 0) return;
 
-    // Center zoom around cursor
-    const cursorSvgX = viewBox.x + ((e.clientX - svgRect.left) / svgRect.width) * viewBox.w;
-    const cursorSvgY = viewBox.y + ((e.clientY - svgRect.top) / svgRect.height) * viewBox.h;
+      const zoomFactor = e.deltaY > 0 ? 1.12 : 0.88;
+      setViewBox((prev) => {
+        const cursorSvgX = prev.x + ((e.clientX - svgRect.left) / svgRect.width) * prev.w;
+        const cursorSvgY = prev.y + ((e.clientY - svgRect.top) / svgRect.height) * prev.h;
 
-    const newW = Math.max(18, Math.min(180, viewBox.w * zoomFactor));
-    const newH = Math.max(12, Math.min(120, viewBox.h * zoomFactor));
+        const newW = Math.max(18, Math.min(180, prev.w * zoomFactor));
+        const newH = Math.max(12, Math.min(120, prev.h * zoomFactor));
 
-    const newX = cursorSvgX - ((e.clientX - svgRect.left) / svgRect.width) * newW;
-    const newY = cursorSvgY - ((e.clientY - svgRect.top) / svgRect.height) * newH;
+        const newX = cursorSvgX - ((e.clientX - svgRect.left) / svgRect.width) * newW;
+        const newY = cursorSvgY - ((e.clientY - svgRect.top) / svgRect.height) * newH;
 
-    setViewBox({ x: newX, y: newY, w: newW, h: newH });
-  };
+        return { x: newX, y: newY, w: newW, h: newH };
+      });
+    };
+
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onWheel);
+  }, []);
 
   const handleDoubleClick = () => {
     setViewBox(DEFAULT_VIEWBOX);
@@ -357,7 +382,7 @@ export const FloorplanView: React.FC<FloorplanViewProps> = ({
       <div
         style={{
           width: '100%',
-          height: '620px',
+          height,
           backgroundColor: 'var(--bg-surface)',
           border: '1px solid var(--border-color)',
           borderRadius: 'var(--radius-md)',
@@ -375,7 +400,6 @@ export const FloorplanView: React.FC<FloorplanViewProps> = ({
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          onWheel={handleWheel}
           onDoubleClick={handleDoubleClick}
         >
           {/* LAYER 1: Floor Boundary & Metric Grid */}
@@ -693,7 +717,11 @@ export const FloorplanView: React.FC<FloorplanViewProps> = ({
                 const py = toSvgY(node.y);
 
                 const isNext = nextPendingStop?.id === stop.id;
-                const isFinished = stop.status === 'PICKED' || stop.status === 'RESOLVED';
+                const isFinished =
+                  stop.status === 'PICKED' ||
+                  stop.status === 'CONFIRMED' ||
+                  stop.status === 'RESOLVED' ||
+                  (stop as any).step === 'DONE';
                 const isException = stop.status === 'EXCEPTION_OPEN';
 
                 const pinColor = isFinished
@@ -770,8 +798,8 @@ export const FloorplanView: React.FC<FloorplanViewProps> = ({
         </svg>
       </div>
 
-      {/* Floating Detailed Shelf & Bins Tooltip Card */}
-      {activeTooltipShelf && (
+      {/* Floating Detailed Shelf & Bins Tooltip Card (Hidden in blindMode) */}
+      {activeTooltipShelf && !blindMode && (
         <div
           className="card"
           style={{

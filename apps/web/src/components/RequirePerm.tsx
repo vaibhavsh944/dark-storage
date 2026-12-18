@@ -42,7 +42,7 @@ export const RequirePerm: React.FC<RequirePermProps> = ({ perm, children }) => {
             borderRadius: '8px',
             padding: '24px',
             boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
-            fontFamily: 'monospace'
+            fontFamily: 'sans-serif'
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>

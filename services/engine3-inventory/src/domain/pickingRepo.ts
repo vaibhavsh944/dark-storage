@@ -3,7 +3,7 @@ import { DomainError, PickExceptionDto, PickConfirmationResultDto, ExceptionQuer
 import { nextRef } from './ids.js';
 import { stockOut, reserve, release, recordMovement, applyRecount } from './inventoryRepo.js';
 import { closeReservationIfDone, allocateStock } from './ordersRepo.js';
-import { audit } from './audit.js';
+import { audit, appendOrderEvent } from './audit.js';
 import { emit } from './outbox.js';
 
 export function maybeCompleteMission(db: Database.Database, missionId: number): boolean {
@@ -39,6 +39,13 @@ export function maybeCompleteMission(db: Database.Database, missionId: number): 
     });
 
     if (order) {
+      appendOrderEvent(db, {
+        orderRef: order.ref,
+        event: 'order.picked',
+        actor: { id: 1, role: 'SYSTEM' },
+        payload: { mission_ref: mission.ref }
+      });
+
       emit(db, {
         event_type: 'order.status_changed',
         entity_type: 'ORDER',
@@ -149,7 +156,11 @@ export function executePickConfirm(
   stockOut(db, {
     bin: row.bin_code,
     qty: params.picked_qty,
-    consumeReserved: true
+    consumeReserved: true,
+    orderRef: row.order_ref,
+    refType: 'STOP',
+    refId: row.stop_ref,
+    actor: params.actor
   });
 
   hooks?.afterStep?.('stockOut');
@@ -164,16 +175,7 @@ export function executePickConfirm(
     row.res_id
   );
 
-  // 8. Record stock movement
-  recordMovement(db, {
-    type: 'PICK',
-    sku: row.sku,
-    qty: params.picked_qty,
-    from: { kind: 'BIN', ref: row.bin_code },
-    to: { kind: 'ORDER_PACKING', ref: row.order_ref },
-    related: { type: 'STOP', ref: row.stop_ref },
-    actorId: params.actor.id
-  });
+  // 8. Stock movement is already projected by postLedger in stockOut()
 
   // 9. Order lines & stop picked counts
   db.prepare('UPDATE order_lines SET qty_picked = qty_picked + ? WHERE order_id = ? AND sku = ? COLLATE NOCASE').run(
@@ -218,6 +220,20 @@ export function executePickConfirm(
     }
 
     openedException = getException(db, excRef);
+
+    appendOrderEvent(db, {
+      orderRef: row.order_ref,
+      event: 'exception.raised',
+      actor: { id: params.actor.id, role: params.actor.role },
+      payload: {
+        exception_ref: excRef,
+        stop_ref: row.stop_ref,
+        type: params.exception!.type,
+        notes: params.exception!.notes,
+        outstanding,
+        picked_qty: params.picked_qty
+      }
+    });
   }
 
   // 11. Maybe complete mission
@@ -384,6 +400,19 @@ export function executeReportProblem(
   if (params.type !== 'OTHER') {
     db.prepare('UPDATE bins SET recount_required = 1 WHERE code = ?').run(row.bin_code);
   }
+
+  appendOrderEvent(db, {
+    orderRef: row.order_ref,
+    event: 'exception.raised',
+    actor: { id: params.actor.id, role: params.actor.role },
+    payload: {
+      exception_ref: excRef,
+      stop_ref: row.stop_ref,
+      type: params.type,
+      notes: params.notes,
+      expected_qty: outstanding
+    }
+  });
 
   audit(db, {
     actor: { id: params.actor.id, role: params.actor.role },
@@ -571,6 +600,18 @@ export function executeResolveException(
 
   // 7. Maybe complete mission
   maybeCompleteMission(db, row.mission_id);
+
+  appendOrderEvent(db, {
+    orderRef: row.order_ref,
+    event: 'exception.resolved',
+    actor: { id: params.actor.id, role: params.actor.role },
+    payload: {
+      exception_ref: row.ref,
+      action: params.action,
+      notes: params.notes,
+      new_stops_count: newStops.length
+    }
+  });
 
   // 8. Audit & events
   audit(db, {

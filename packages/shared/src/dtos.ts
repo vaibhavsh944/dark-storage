@@ -48,6 +48,7 @@ export interface PackSessionDTO {
 export interface CountTaskDTO {
   taskRef: string;
   type: 'COUNT';
+  status?: string;
   binCode: string;
   sku: string;
   round: number;

@@ -1,6 +1,6 @@
 export function normalizeScan(s: string): string {
   if (!s) return '';
-  return s.trim().toUpperCase();
+  return s.replace(/^[\x00-\x1F\x7F]+|[\x00-\x1F\x7F]+$/g, '').trim().toUpperCase();
 }
 
 export function matchesBin(scan: string, binCode: string): boolean {
@@ -16,13 +16,16 @@ export function matchesBin(scan: string, binCode: string): boolean {
 
 export function matchesSku(
   scan: string,
-  product: { sku: string; barcode?: string | null }
+  product: string | { sku: string; barcode?: string | null }
 ): boolean {
   const normScan = normalizeScan(scan);
   if (!normScan || !product) return false;
 
-  const normSku = normalizeScan(product.sku);
-  const normBarcode = product.barcode ? normalizeScan(product.barcode) : null;
+  const sku = typeof product === 'string' ? product : product.sku;
+  const barcode = typeof product === 'object' && product.barcode ? product.barcode : null;
+
+  const normSku = normalizeScan(sku);
+  const normBarcode = barcode ? normalizeScan(barcode) : null;
 
   if (normBarcode && normScan === normBarcode) return true;
   if (normScan === normSku) return true;

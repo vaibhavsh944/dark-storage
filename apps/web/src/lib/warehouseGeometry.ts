@@ -161,3 +161,100 @@ export function shelfRect(shelf: ShelfInput): ShelfRect {
     centerY: bayY
   };
 }
+
+const edgeAdj = new Map<string, Array<{ to: string; distance: number }>>();
+for (const n of NODES) {
+  edgeAdj.set(n.id, []);
+}
+for (const e of EDGES) {
+  edgeAdj.get(e.from)?.push({ to: e.to, distance: e.distance });
+  edgeAdj.get(e.to)?.push({ to: e.from, distance: e.distance });
+}
+
+export function areNodesAdjacent(u: string, v: string): boolean {
+  if (u === v) return true;
+  return Boolean(edgeAdj.get(u)?.some((n) => n.to === v));
+}
+
+/**
+ * Computes shortest path over the warehouse navigation graph between two nav nodes.
+ */
+export function shortestNavPath(fromId: string, toId: string): { path: string[]; distance: number } {
+  if (fromId === toId) return { path: [fromId], distance: 0 };
+  if (!edgeAdj.has(fromId) || !edgeAdj.has(toId)) {
+    return { path: [fromId, toId], distance: 0 };
+  }
+
+  const dist = new Map<string, number>();
+  const prev = new Map<string, string>();
+  const unvisited = new Set<string>(NODES.map((n) => n.id));
+  dist.set(fromId, 0);
+
+  while (unvisited.size > 0) {
+    let u: string | null = null;
+    let best = Infinity;
+    for (const id of unvisited) {
+      const d = dist.get(id) ?? Infinity;
+      if (d < best) {
+        best = d;
+        u = id;
+      }
+    }
+    if (!u || best === Infinity || u === toId) break;
+    unvisited.delete(u);
+
+    for (const edge of edgeAdj.get(u) || []) {
+      if (!unvisited.has(edge.to)) continue;
+      const alt = best + edge.distance;
+      if (alt < (dist.get(edge.to) ?? Infinity)) {
+        dist.set(edge.to, alt);
+        prev.set(edge.to, u);
+      }
+    }
+  }
+
+  const path: string[] = [];
+  let cur: string | undefined = toId;
+  while (cur) {
+    path.unshift(cur);
+    if (cur === fromId) break;
+    cur = prev.get(cur);
+  }
+  if (path[0] !== fromId) return { path: [fromId, toId], distance: 0 };
+  return { path, distance: dist.get(toId) ?? 0 };
+}
+
+export interface StaticShelfGeometry {
+  code: string;
+  aisle: string;
+  bay: number;
+  side: 'L' | 'R';
+  x: number;
+  y: number;
+}
+
+/**
+ * Static physical rack coordinates (blind to inventory quantities) so Pickers
+ * can view the floorplan layout and route without inventory:view permissions.
+ */
+export const STATIC_SHELVES: StaticShelfGeometry[] = ((): StaticShelfGeometry[] => {
+  const list: StaticShelfGeometry[] = [];
+  for (const aisle of ['A', 'B', 'C', 'D']) {
+    for (let bay = 1; bay <= 6; bay++) {
+      const bayStr = String(bay).padStart(2, '0');
+      const x = AISLE_X[aisle];
+      const y = 10 + (bay - 1) * 6;
+      for (const side of ['L', 'R'] as const) {
+        list.push({
+          code: `${aisle}-${bayStr}-${side}`,
+          aisle,
+          bay,
+          side,
+          x,
+          y
+        });
+      }
+    }
+  }
+  return list;
+})();

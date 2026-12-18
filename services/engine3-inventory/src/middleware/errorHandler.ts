@@ -20,10 +20,16 @@ export function errorHandler(
     return;
   }
 
-  if (err instanceof AppError && err.constructor.name === 'AppError') {
+  if (err instanceof AppError && (err.constructor.name === 'AppError' || (err as any).httpStatus)) {
     res.status(err.httpStatus).json({
-      error: err.message,
+      error: {
+        code: err.code,
+        message: err.message,
+        details: err.details,
+        request_id: requestId
+      },
       code: err.code,
+      message: err.message,
       details: err.details
     });
     return;

@@ -81,6 +81,26 @@ describe('P2-T6: RBAC Enforcement and Endpoint Removals', () => {
       expect(res.status).toBe(403);
       expect(res.body.code).toBe('FORBIDDEN');
     });
+
+    it('MANAGER gets 403 FORBIDDEN on POST /api/floor-tasks/TSK-001/count', async () => {
+      const res = await request(app)
+        .post('/api/floor-tasks/TSK-001/count')
+        .set('Authorization', `Bearer ${managerToken}`)
+        .send({ binScan: 'A-01-01', countedQty: 5 });
+
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('FORBIDDEN');
+    });
+
+    it('MANAGER gets 403 FORBIDDEN on POST /api/floor-tasks/TSK-001/relocate', async () => {
+      const res = await request(app)
+        .post('/api/floor-tasks/TSK-001/relocate')
+        .set('Authorization', `Bearer ${managerToken}`)
+        .send({ fromScan: 'A-01-01', itemScan: 'SKU001', toScan: 'A-01-02' });
+
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('FORBIDDEN');
+    });
   });
 
   describe('Picker Forbidden Actions (Order/Inventory/Audit Visibility)', () => {

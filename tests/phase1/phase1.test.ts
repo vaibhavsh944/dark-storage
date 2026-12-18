@@ -190,17 +190,17 @@ describe('Phase 1 Foundation Tests', () => {
       applyMigrations(db, path.resolve('migrations/warehouse'));
 
       db.prepare(`
-        INSERT INTO audit_log (action, entity_type, entity_id)
-        VALUES ('TEST', 'BIN', 'A-01-L-1')
+        INSERT INTO audit_log (action, entity_type, entity_id, row_hash)
+        VALUES ('TEST', 'BIN', 'A-01-L-1', 'seed_hash')
       `).run();
 
       expect(() => {
         db.prepare("UPDATE audit_log SET action = 'ALTERED' WHERE entity_id = 'A-01-L-1'").run();
-      }).toThrow(/AUDIT_LOG_IS_APPEND_ONLY/);
+      }).toThrow(/AUDIT_LOG_IS_APPEND_ONLY|AUDIT_IMMUTABLE/);
 
       expect(() => {
         db.prepare("DELETE FROM audit_log WHERE entity_id = 'A-01-L-1'").run();
-      }).toThrow(/AUDIT_LOG_IS_APPEND_ONLY/);
+      }).toThrow(/AUDIT_LOG_IS_APPEND_ONLY|AUDIT_IMMUTABLE/);
 
       db.close();
     } finally {

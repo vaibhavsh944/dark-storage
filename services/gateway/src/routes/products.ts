@@ -16,7 +16,7 @@ productsRouter.get('/', async (req, res, next) => {
       method: 'GET',
       path,
       requestId: req.requestId,
-      actor: req.user
+      actor: req.user ? { id: req.user.id, role: req.user.role } : null
     });
 
     res.json(data);
@@ -31,7 +31,7 @@ productsRouter.get('/:sku', async (req, res, next) => {
       method: 'GET',
       path: `/internal/v1/products/${encodeURIComponent(req.params.sku)}`,
       requestId: req.requestId,
-      actor: req.user
+      actor: req.user ? { id: req.user.id, role: req.user.role } : null
     });
 
     res.json(data);

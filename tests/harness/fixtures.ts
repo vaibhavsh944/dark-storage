@@ -18,15 +18,8 @@ export function seedBinStock(db: Database.Database, args: SeedBinStockArgs): { m
     qty: args.qty
   });
 
-  const movRef = recordMovement(db, {
-    type: 'ADJUSTMENT',
-    sku: args.sku,
-    qty: args.qty,
-    from: { kind: 'ADJUSTMENT', ref: adjRef },
-    to: { kind: 'BIN', ref: args.bin },
-    related: { type: 'ADJUSTMENT', ref: adjRef },
-    actorId: args.actorId || 1
-  });
+  const lastMov = db.prepare("SELECT ref FROM stock_movements ORDER BY id DESC LIMIT 1").get() as { ref: string } | undefined;
+  const movRef = lastMov?.ref || 'MOV-0001';
 
   return { movRef, adjRef };
 }

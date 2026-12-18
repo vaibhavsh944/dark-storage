@@ -15,6 +15,10 @@ export interface StockOutArgs {
   bin: string;
   qty: number;
   consumeReserved: boolean;
+  orderRef?: string | null;
+  refType?: string | null;
+  refId?: string | null;
+  actor?: { id?: string | number | null } | null;
 }
 
 export interface ReserveArgs {
@@ -130,14 +134,22 @@ export function stockIn(db: Database.Database, args: StockInArgs): void {
 
   // 7. Post ledger to update inventory via projection
   const lotId = `LOT-OPEN-${sku}`;
-  postLedger(db, [{
-    sku,
-    lotId,
-    qty,
-    from: 'EXT',
-    to: `BIN:${binCode}`,
-    type: 'PUTAWAY'
-  }], null);
+  const doLedger = () => {
+    postLedger(db, [{
+      sku,
+      lotId,
+      qty,
+      from: 'EXT',
+      to: `BIN:${binCode}`,
+      type: 'PUTAWAY'
+    }], null);
+  };
+
+  if (!db.inTransaction) {
+    db.transaction(doLedger)();
+  } else {
+    doLedger();
+  }
 }
 
 export function stockOut(db: Database.Database, args: StockOutArgs): void {
@@ -181,17 +193,28 @@ export function stockOut(db: Database.Database, args: StockOutArgs): void {
   }
 
   const lotId = invRow.lot_id || `LOT-OPEN-${invRow.sku}`;
-  postLedger(db, [{
-    sku: invRow.sku!,
-    lotId,
-    qty,
-    from: `BIN:${binCode}`,
-    to: 'EXT',
-    type: 'PICK'
-  }], null);
+  const doLedger = () => {
+    if (consumeReserved) {
+      releaseStock(db, binCode, qty);
+    }
 
-  if (consumeReserved) {
-    releaseStock(db, binCode, qty);
+    postLedger(db, [{
+      sku: invRow.sku!,
+      lotId,
+      qty,
+      from: `BIN:${binCode}`,
+      to: 'EXT',
+      type: 'PICK',
+      orderRef: args.orderRef || undefined,
+      refType: args.refType || (args.orderRef ? 'STOP' : 'LEDGER'),
+      refId: args.refId || undefined
+    }], args.actor || null);
+  };
+
+  if (!db.inTransaction) {
+    db.transaction(doLedger)();
+  } else {
+    doLedger();
   }
 }
 

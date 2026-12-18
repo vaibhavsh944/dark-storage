@@ -29,6 +29,7 @@ export const ERROR_STATUS_MAP: Record<string, number> = {
   PACK_INCOMPLETE: 422,
   WEIGHT_MISMATCH: 422,
   SLOT_MISMATCH: 422,
+  SLOT_OCCUPIED: 409,
   OTP_INVALID: 422,
   OTP_LOCKED: 409,
   SELF_APPROVAL_FORBIDDEN: 403,
@@ -43,6 +44,19 @@ export const ERROR_STATUS_MAP: Record<string, number> = {
   ORDER_CANCEL_NEEDS_PUTBACK: 409,
   DEVICE_NOT_ALLOWED: 403,
   RATE_LIMITED: 429,
+  AUTH_RATE_LIMIT_EXCEEDED: 429,
+  CUSTOMER_AUTH_REQUIRED: 401,
+  CUSTOMER_ACCOUNT_PENDING_VERIFICATION: 403,
+  CUSTOMER_ACCOUNT_DISABLED: 403,
+  CUSTOMER_OWNERSHIP_FORBIDDEN: 403,
+  EMAIL_ALREADY_REGISTERED: 409,
+  GOOGLE_TOKEN_INVALID: 401,
+  ACCOUNT_LINK_REQUIRED: 409,
+  IDENTITY_ALREADY_LINKED: 409,
+  PRODUCT_NOT_SELLABLE: 409,
+  STOCK_UNAVAILABLE: 409,
+  ADDRESS_NOT_SERVICEABLE: 422,
+  ITEM_REQUEST_DUPLICATE: 409,
   LEDGER_IMMUTABLE: 500,
   AUDIT_IMMUTABLE: 500,
   INTERNAL_ERROR: 500
@@ -137,6 +151,18 @@ export const ERROR_CODES = {
   ENGINE2_UNAVAILABLE: { code: 'ENGINE2_UNAVAILABLE', http: 503, message: 'Engine 2 Optimizer unavailable' },
   ENGINE3_UNAVAILABLE: { code: 'ENGINE3_UNAVAILABLE', http: 503, message: 'Engine 3 Inventory unavailable' },
   TASK_FAILED: { code: 'TASK_FAILED', http: 409, message: 'Engine 1 task execution failed' },
+  CUSTOMER_AUTH_REQUIRED: { code: 'CUSTOMER_AUTH_REQUIRED', http: 401, message: 'Customer authentication required' },
+  CUSTOMER_ACCOUNT_PENDING_VERIFICATION: { code: 'CUSTOMER_ACCOUNT_PENDING_VERIFICATION', http: 403, message: 'Customer account pending verification' },
+  CUSTOMER_ACCOUNT_DISABLED: { code: 'CUSTOMER_ACCOUNT_DISABLED', http: 403, message: 'Customer account is disabled or locked' },
+  CUSTOMER_OWNERSHIP_FORBIDDEN: { code: 'CUSTOMER_OWNERSHIP_FORBIDDEN', http: 403, message: 'Access to customer resource forbidden' },
+  EMAIL_ALREADY_REGISTERED: { code: 'EMAIL_ALREADY_REGISTERED', http: 409, message: 'An account with this email already exists' },
+  GOOGLE_TOKEN_INVALID: { code: 'GOOGLE_TOKEN_INVALID', http: 401, message: 'Invalid Google identity token' },
+  ACCOUNT_LINK_REQUIRED: { code: 'ACCOUNT_LINK_REQUIRED', http: 409, message: 'Account link required' },
+  IDENTITY_ALREADY_LINKED: { code: 'IDENTITY_ALREADY_LINKED', http: 409, message: 'Identity already linked' },
+  PRODUCT_NOT_SELLABLE: { code: 'PRODUCT_NOT_SELLABLE', http: 409, message: 'Product is not available for sale' },
+  STOCK_UNAVAILABLE: { code: 'STOCK_UNAVAILABLE', http: 409, message: 'Requested stock is unavailable' },
+  ADDRESS_NOT_SERVICEABLE: { code: 'ADDRESS_NOT_SERVICEABLE', http: 422, message: 'Address is outside serviceable area' },
+  ITEM_REQUEST_DUPLICATE: { code: 'ITEM_REQUEST_DUPLICATE', http: 409, message: 'Duplicate item request' },
   INTERNAL_ERROR: { code: 'INTERNAL_ERROR', http: 500, message: 'Internal server error' }
 } as const;
 
@@ -148,6 +174,5 @@ export class DomainError extends AppError {
     const httpStatus = meta ? meta.http : (ERROR_STATUS_MAP[code] || 500);
     const desc = message || (meta ? meta.message : code);
     super(code, httpStatus, desc, details);
-    this.name = 'DomainError';
   }
 }

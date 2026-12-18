@@ -3,7 +3,8 @@ import { z } from 'zod';
 export const RecommendPlacementSchema = z.object({
   receipt_line_id: z.number().int().min(1),
   qty: z.number().int().min(1).optional(),
-  include_all: z.boolean().optional().default(false)
+  include_all: z.boolean().optional().default(false),
+  explainable: z.boolean().optional().default(false)
 });
 
 export const InternalRecommendPlacementSchema = z.object({
@@ -11,6 +12,7 @@ export const InternalRecommendPlacementSchema = z.object({
   qty: z.number().int().min(1),
   allow_partial: z.boolean().optional().default(true),
   include_all: z.boolean().optional().default(false),
+  explainable: z.boolean().optional().default(false),
   max_alternatives: z.number().int().min(1).max(50).optional().default(10)
 });
 

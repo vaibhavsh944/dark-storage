@@ -35,9 +35,10 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction):
     }
 
     req.user = {
-      id: decoded.sub,
+      id: Number(decoded.sub),
       role,
       name: decoded.name,
+      username: (decoded as any).username || decoded.name,
       permissions,
       zones: parsedZones,
       shift: decoded.shift || 'MORNING'

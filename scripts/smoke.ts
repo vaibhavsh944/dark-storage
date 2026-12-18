@@ -1,65 +1,170 @@
-// Baseline Smoke Test
-const BASE_URL = process.env.GATEWAY_URL || 'http://localhost:4000';
+/**
+ * Dark Store WMS - Baseline Smoke Test
+ * 
+ * Verifies that the Gateway and all backing engines are running,
+ * responsive, and that core read workflows (auth, dashboard, orders,
+ * inventory summary, layout) function end-to-end.
+ */
 
-async function main() {
-  console.log(`[smoke] Checking Gateway health at ${BASE_URL}/api/health ...`);
-  const healthRes = await fetch(`${BASE_URL}/api/health`);
-  if (!healthRes.ok) {
-    throw new Error(`Health check failed: ${healthRes.status} ${healthRes.statusText}`);
+const GATEWAY_URL = process.env.GATEWAY_URL || 'http://localhost:4000';
+const USERNAME = process.env.SMOKE_USERNAME || 'manager1';
+const PASSWORD = process.env.SMOKE_PASSWORD || process.env.SEED_DEFAULT_PASSWORD || 'Warehouse#2026';
+
+interface TestResult {
+  name: string;
+  passed: boolean;
+  durationMs: number;
+  details?: unknown;
+  error?: string;
+}
+
+const results: TestResult[] = [];
+
+async function step<T>(name: string, fn: () => Promise<T>): Promise<T | null> {
+  const start = performance.now();
+  try {
+    const res = await fn();
+    const durationMs = Math.round(performance.now() - start);
+    results.push({ name, passed: true, durationMs, details: res });
+    console.log(`  [PASS] ${name} (${durationMs}ms)`);
+    return res;
+  } catch (err: any) {
+    const durationMs = Math.round(performance.now() - start);
+    results.push({ name, passed: false, durationMs, error: err.message || String(err) });
+    console.error(`  [FAIL] ${name} (${durationMs}ms): ${err.message || String(err)}`);
+    return null;
   }
-  const healthData = await healthRes.json();
-  console.log('[smoke] Health check OK:', healthData);
+}
 
-  console.log('[smoke] Logging in as manager1 ...');
-  const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      username: 'manager1',
-      password: process.env.MANAGER_PASSWORD || 'Warehouse#2026'
-    })
+async function runSmokeTests() {
+  console.log('======================================================================');
+  console.log('             DARK STORE WMS - BASELINE SMOKE TEST                     ');
+  console.log('======================================================================');
+  console.log(`Target Gateway: ${GATEWAY_URL}`);
+  console.log(`Test Account:   ${USERNAME}\n`);
+
+  // 1. Gateway Liveness
+  await step('Gateway Liveness (/health)', async () => {
+    const res = await fetch(`${GATEWAY_URL}/health`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    const data = await res.json() as any;
+    if (data.service !== 'gateway' || data.status !== 'ok') {
+      throw new Error(`Unexpected body: ${JSON.stringify(data)}`);
+    }
+    return data;
   });
 
-  if (!loginRes.ok) {
-    const errText = await loginRes.text();
-    throw new Error(`Login failed (${loginRes.status}): ${errText}`);
+  // 2. Aggregated Health (Engine 1, Engine 2, Engine 3)
+  await step('Aggregated Backend Health (/api/health)', async () => {
+    const res = await fetch(`${GATEWAY_URL}/api/health`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    const data = await res.json() as any;
+    const engines = ['gateway', 'engine1', 'engine2', 'engine3'] as const;
+    const downEngines = engines.filter(e => data[e] !== 'ok');
+    if (downEngines.length > 0) {
+      throw new Error(`One or more engines down: ${downEngines.join(', ')} (${JSON.stringify(data)})`);
+    }
+    return data;
+  });
+
+  // 3. User Login
+  let token = '';
+  await step(`Login as ${USERNAME} (/api/auth/login)`, async () => {
+    const res = await fetch(`${GATEWAY_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: USERNAME, password: PASSWORD })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(`HTTP ${res.status}: ${JSON.stringify(err)}`);
+    }
+    const data = await res.json() as any;
+    if (!data.token || !data.user) {
+      throw new Error(`Missing token or user object in login response: ${JSON.stringify(data)}`);
+    }
+    token = data.token;
+    return { username: data.user.username, role: data.user.role };
+  });
+
+  if (!token) {
+    console.error('\nSmoke test aborted: Authentication failed.');
+    process.exit(1);
   }
 
-  const loginData = (await loginRes.json()) as { token: string; user: any };
-  const token = loginData.token;
-  console.log(`[smoke] Logged in successfully as ${loginData.user.username} (${loginData.user.role})`);
-
   const authHeaders = {
-    Authorization: `Bearer ${token}`,
+    'Authorization': `Bearer ${token}`,
     'Content-Type': 'application/json'
   };
 
-  console.log('[smoke] Calling /api/dashboard ...');
-  const dashRes = await fetch(`${BASE_URL}/api/dashboard`, { headers: authHeaders });
-  if (!dashRes.ok) {
-    throw new Error(`/api/dashboard failed: ${dashRes.status} ${await dashRes.text()}`);
-  }
-  console.log('[smoke] /api/dashboard OK');
+  // 4. Auth Me Check
+  await step('Verify Current Session (/api/auth/me)', async () => {
+    const res = await fetch(`${GATEWAY_URL}/api/auth/me`, { headers: authHeaders });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    const data = await res.json() as any;
+    if (!data.id || !data.role) {
+      throw new Error(`Invalid session profile: ${JSON.stringify(data)}`);
+    }
+    return data;
+  });
 
-  console.log('[smoke] Calling /api/orders ...');
-  const ordersRes = await fetch(`${BASE_URL}/api/orders`, { headers: authHeaders });
-  if (!ordersRes.ok) {
-    throw new Error(`/api/orders failed: ${ordersRes.status} ${await ordersRes.text()}`);
-  }
-  console.log('[smoke] /api/orders OK');
+  // 5. Dashboard Metrics
+  await step('Fetch Dashboard Summary (/api/dashboard)', async () => {
+    const res = await fetch(`${GATEWAY_URL}/api/dashboard`, { headers: authHeaders });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    const data = await res.json() as any;
+    return {
+      activeOrders: data.active_orders ?? data.orders?.length ?? 'ok',
+      engineStats: data.engine ? 'connected' : 'none'
+    };
+  });
 
-  console.log('[smoke] Calling /api/inventory/summary ...');
-  const invRes = await fetch(`${BASE_URL}/api/inventory/summary`, { headers: authHeaders });
-  if (!invRes.ok) {
-    throw new Error(`/api/inventory/summary failed: ${invRes.status} ${await invRes.text()}`);
-  }
-  console.log('[smoke] /api/inventory/summary OK');
+  // 6. Inventory Summary
+  await step('Fetch Inventory Summary (/api/inventory/summary)', async () => {
+    const res = await fetch(`${GATEWAY_URL}/api/inventory/summary`, { headers: authHeaders });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    const data = await res.json() as any;
+    return {
+      totalItems: Array.isArray(data) ? data.length : (data.total_bins ?? 'ok')
+    };
+  });
 
-  console.log('[smoke] All baseline smoke checks PASSED.');
-  process.exitCode = 0;
+  // 7. Orders List
+  await step('Fetch Orders List (/api/orders)', async () => {
+    const res = await fetch(`${GATEWAY_URL}/api/orders`, { headers: authHeaders });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    const data = await res.json() as any;
+    const count = Array.isArray(data) ? data.length : (data.orders?.length ?? 0);
+    return { ordersCount: count };
+  });
+
+  // 8. Warehouse Layout
+  await step('Fetch Warehouse Layout (/api/warehouse/layout)', async () => {
+    const res = await fetch(`${GATEWAY_URL}/api/warehouse/layout`, { headers: authHeaders });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+    const data = await res.json() as any;
+    return {
+      shelvesCount: data.shelves?.length ?? 0,
+      nodesCount: data.nodes?.length ?? 0
+    };
+  });
+
+  console.log('\n======================================================================');
+  const allPassed = results.every(r => r.passed);
+  const passedCount = results.filter(r => r.passed).length;
+  console.log(`Results: ${passedCount}/${results.length} checks passed.`);
+  if (allPassed) {
+    console.log('Status: ALL CHECKS PASSED');
+    console.log('======================================================================');
+    process.exit(0);
+  } else {
+    console.log('Status: SOME CHECKS FAILED');
+    console.log('======================================================================');
+    process.exit(1);
+  }
 }
 
-main().catch(err => {
-  console.error('[smoke] Smoke test FAILED:', err);
+runSmokeTests().catch((err) => {
+  console.error('Fatal error during smoke test:', err);
   process.exit(1);
 });

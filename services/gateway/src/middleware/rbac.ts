@@ -1,15 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
-import { can, type Role, ROLE_PERMISSIONS } from '@dark-storage/shared';
+import { can, type Role, ROLE_PERMISSIONS, DomainError } from '@dark-storage/shared';
 
 export function requirePerm(perm: string | readonly string[]): (req: Request, res: Response, next: NextFunction) => void {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {
-      res.status(401).json({
-        error: 'Authentication required',
-        code: 'AUTH_REQUIRED',
-        details: { required: perm }
-      });
-      return;
+      throw new DomainError('UNAUTHENTICATED', 'Authentication required');
     }
 
     const userWithPerms = {
@@ -21,12 +16,7 @@ export function requirePerm(perm: string | readonly string[]): (req: Request, re
     const allowed = perms.some((p) => can(userWithPerms, p));
 
     if (!allowed) {
-      res.status(403).json({
-        error: 'Forbidden',
-        code: 'FORBIDDEN',
-        details: { required: perm }
-      });
-      return;
+      throw new DomainError('FORBIDDEN', `Permission denied. Required: ${perms.join(' or ')}`);
     }
 
     next();
@@ -36,20 +26,11 @@ export function requirePerm(perm: string | readonly string[]): (req: Request, re
 export function rbacMiddleware(allowedRoles: Role[]): (req: Request, res: Response, next: NextFunction) => void {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {
-      res.status(401).json({
-        error: 'Authentication required',
-        code: 'AUTH_REQUIRED'
-      });
-      return;
+      throw new DomainError('UNAUTHENTICATED', 'Authentication required');
     }
 
     if (!allowedRoles.includes(req.user.role as Role)) {
-      res.status(403).json({
-        error: `Role ${req.user.role} not permitted for this action`,
-        code: 'FORBIDDEN',
-        details: { allowedRoles }
-      });
-      return;
+      throw new DomainError('FORBIDDEN', `Role ${req.user.role} not permitted for this action`);
     }
 
     next();

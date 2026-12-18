@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
+import { applyMigrations } from '../../scripts/migrate.js';
 
 export function makeTestDb(): Database.Database {
   const db = new Database(':memory:');
@@ -10,14 +11,7 @@ export function makeTestDb(): Database.Database {
 
   const migrationsDir = path.resolve(process.cwd(), 'migrations/warehouse');
   if (fs.existsSync(migrationsDir)) {
-    const files = fs.readdirSync(migrationsDir)
-      .filter(f => f.endsWith('.sql'))
-      .sort();
-
-    for (const file of files) {
-      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf-8');
-      db.exec(sql);
-    }
+    applyMigrations(db, migrationsDir);
   }
 
   return db;
@@ -38,7 +32,9 @@ export function seedMinimal(db: Database.Database): void {
     { username: 'operator2', role: 'OPERATOR', badge: 'BDG-OPR-02', display: 'Operator 2', zones: '[]' },
     { username: 'picker1', role: 'PICKER', badge: 'BDG-PCK-01', display: 'Picker 1', zones: '["A","B"]' },
     { username: 'picker2', role: 'PICKER', badge: 'BDG-PCK-02', display: 'Picker 2', zones: '["A","B","C"]' },
-    { username: 'staff1', role: 'STAFF', badge: 'BDG-STF-01', display: 'Staff 1', zones: '[]' }
+    { username: 'picker3', role: 'PICKER', badge: 'BDG-PCK-03', display: 'Picker 3', zones: '[]' },
+    { username: 'staff1', role: 'STAFF', badge: 'BDG-STF-01', display: 'Staff 1', zones: '[]' },
+    { username: 'staff2', role: 'STAFF', badge: 'BDG-STF-02', display: 'Staff 2', zones: '[]' }
   ];
 
   for (const u of users) {
@@ -86,9 +82,6 @@ export function seedMinimal(db: Database.Database): void {
   `).run();
 
   // Bins A-01-01, A-01-02, A-01-03
-  const binCols = (db.prepare('PRAGMA table_info(bins)').all() as { name: string }[]).map(c => c.name);
-  const hasPickFrozen = binCols.includes('pick_frozen');
-
   const bins = [
     { code: 'A-01-01', level: 1, capacity: 50 },
     { code: 'A-01-02', level: 2, capacity: 50 },

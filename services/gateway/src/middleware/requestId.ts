@@ -1,18 +1,18 @@
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
-import type { Role } from '@dark-storage/shared';
 
 declare global {
   namespace Express {
     interface Request {
       requestId: string;
       user?: {
-        id: number | string;
-        role: Role;
+        id: number;
+        role: string;
         name: string;
-        permissions?: readonly string[];
-        zones?: string[] | null;
-        shift?: string | null;
+        username?: string;
+        permissions?: string[];
+        zones?: string[];
+        shift?: string;
       } | null;
     }
   }

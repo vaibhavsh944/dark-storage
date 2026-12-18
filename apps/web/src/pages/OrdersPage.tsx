@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../api/client.js';
 import { useAuthStore } from '../stores/authStore.js';
-import { useCan } from '../hooks/useCan.js';
 import { OrderDto } from '@dark-storage/shared';
 import { StatusBadge } from '../components/StatusBadge.js';
 
@@ -16,7 +15,7 @@ export const OrdersPage: React.FC = () => {
   const [status, setStatus] = useState('');
   const [priority, setPriority] = useState('');
 
-  const canCreate = useCan('order:create');
+  const isManager = user?.role === 'MANAGER';
 
   const { data, isLoading } = useQuery<{ items?: OrderDto[]; orders?: OrderDto[]; page: number; page_size: number; total: number }>({
     queryKey: ['orders', page, search, status, priority],
@@ -45,7 +44,7 @@ export const OrdersPage: React.FC = () => {
             Manage customer, transfer, and production orders with atomic stock reservations
           </p>
         </div>
-        {canCreate && (
+        {isManager && (
           <button
             className="btn btn-primary"
             onClick={() => navigate('/orders/new')}
@@ -145,7 +144,14 @@ export const OrdersPage: React.FC = () => {
                     onClick={() => navigate(`/orders/${o.ref}`)}
                     style={{ cursor: 'pointer' }}
                   >
-                    <td><span style={{ fontWeight: 700, color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)' }}>{o.ref}</span></td>
+                    <td>
+                      <span style={{ fontWeight: 700, color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)' }}>{o.ref}</span>
+                      {o.channel === 'CUSTOMER_PORTAL' && (
+                        <span className="badge badge-info" style={{ marginLeft: '0.4rem', fontSize: '0.7rem', background: '#e0f2fe', color: '#0369a1' }}>
+                          STOREFRONT
+                        </span>
+                      )}
+                    </td>
                     <td><span className="badge badge-secondary">{o.order_type}</span></td>
                     <td>
                       <span className={`badge badge-${o.priority === 'URGENT' ? 'danger' : o.priority === 'HIGH' ? 'warning' : 'secondary'}`}>

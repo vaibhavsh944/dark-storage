@@ -47,7 +47,7 @@ dashboardRouter.get('/audit/verify', authMiddleware, requirePerm('audit:verify')
       method: 'GET',
       path: '/internal/v1/audit/verify',
       requestId: req.requestId,
-      actor: { id: req.user!.id, role: req.user!.role, username: req.user!.name }
+      actor: { id: req.user!.id, role: req.user!.role }
     });
 
     res.status(result.status).json(result.data);
@@ -64,7 +64,7 @@ dashboardRouter.get('/audit/export', authMiddleware, requirePerm('audit:export')
       method: 'GET',
       path: `/internal/v1/audit/export?${queryParams.toString()}`,
       requestId: req.requestId,
-      actor: { id: req.user!.id, role: req.user!.role, username: req.user!.name }
+      actor: { id: req.user!.id, role: req.user!.role }
     });
 
     res.setHeader('Content-Type', 'text/csv');

@@ -173,3 +173,79 @@ Prefix: `/internal/v1` (protected with `internalAuth`).
 - Execution: `npx tsx scripts/smoke.ts` exited with code 0 (`gateway: ok, engine1: ok, engine2: ok, engine3: ok`, manager1 login ok, dashboard ok, orders ok, inventory summary ok).
 - Full Vitest suite: 19 test files, 289 tests passed in 73s.
 - Workspace build: `@dark-storage/shared`, `@dark-storage/web`, and all backend services built cleanly.
+
+---
+
+## 20. Phase 9 Architecture: Explainable Allocation, Replenishment, and Re-slotting
+
+### 20.1 Database Schema (`020_replenish_reslot.sql`)
+1. **Bins Extensions:**
+   - `zone_role`: `TEXT NOT NULL DEFAULT 'PICK_FACE' CHECK (zone_role IN ('PICK_FACE', 'RESERVE', 'BUFFER'))`.
+   - `min_qty`: `INTEGER NOT NULL DEFAULT 0 CHECK (min_qty >= 0)`.
+   - `max_qty`: `INTEGER NOT NULL DEFAULT 50 CHECK (max_qty >= min_qty)`.
+   - `temp_zone`: `TEXT NOT NULL DEFAULT 'AMBIENT' CHECK (temp_zone IN ('AMBIENT', 'CHILLED', 'FROZEN'))`.
+   - Index: `ix_bins_replenish` on `(zone_role, status)`.
+2. **`reslot_runs` Table:**
+   - Columns: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `ref TEXT NOT NULL UNIQUE`, `status TEXT NOT NULL DEFAULT 'SIMULATED' CHECK (status IN ('SIMULATED', 'APPROVED', 'CANCELLED', 'COMPLETED'))`, `strategy TEXT NOT NULL DEFAULT 'VELOCITY_ERGONOMICS'`, `proposed_moves INTEGER NOT NULL DEFAULT 0`, `estimated_time_saving_sec REAL NOT NULL DEFAULT 0`, `moves_json TEXT NOT NULL DEFAULT '[]'`, `simulated_by TEXT`, `simulated_at TEXT NOT NULL DEFAULT (datetime('now'))`, `approved_by TEXT`, `approved_at TEXT`, `notes TEXT`.
+   - Index: `ix_reslot_runs_status` on `status`.
+3. **Sequences:**
+   - Seeded `id_sequences` with `reslot` prefix `RSL-`.
+
+### 20.2 Engine 2 Explainable Scoring & Ergonomic Placement
+1. **Candidate Incompatibility Filtering (`filter.ts`):**
+   - Rejects bins with `pick_frozen = 1` (`BIN_FROZEN`).
+   - Rejects temperature zone mismatches (`product.temp_zone !== bin.temp_zone`, `TEMPERATURE_MISMATCH`).
+2. **6-Factor Explainable Scoring (`score.ts`):**
+   - Activated when `explainable: true` is passed (Gateway placement route passes `explainable: true`).
+   - **Velocity (30%):** Pick history quantile distance alignment or ABC class estimation (`A: 1.0, B: 0.7, C: 0.4`).
+   - **Zone Role (20%):** `PICK_FACE: 1.0`, `RESERVE: 0.6`, `BUFFER: 0.4`, with +0.2 bonus for SKU consolidation.
+   - **Capacity Fit (15%):** Full-fit post-putaway utilization (>= 0.8), penalized for partial fit.
+   - **Distance (15%):** Dijkstra shortest path from DOCK normalized to `[0, 1]`, with finite guards.
+   - **Weight Level / Ergonomics (10%):**
+     - Heavy items (`>= 1000g`): Level 1 (1.0), Level 2 (0.8), Level 3 (0.4), Level 4+ (0.2). Ergonomic lower shelf placement minimizes picker strain.
+     - Medium items (`500g-1000g`): Levels 1-2 (1.0), Level 3 (0.8), Level 4+ (0.5).
+     - Light items (`< 500g`): Levels 2-4 (1.0), Level 1 (0.9), Level 5+ (0.7).
+   - **Compatibility (10%):** Category clustering at nav node.
+3. **Plain-Language Rationale Generation (`recommend.ts`):**
+   - Explains the specific reasons for selection (ergonomic lower shelf for heavy products, pick-face proximity for high-velocity items, full capacity fit, consolidation).
+
+### 20.3 Autonomous Replenishment
+1. **Trigger & Deduplication (`replenishmentRepo.ts`):**
+   - Triggered on pick stop completion and by the 30-second sweep (`runReplenishmentSweep`).
+   - Trigger conditions: `zone_role = 'PICK_FACE'`, `current_qty < min_qty`, active reserve stock exists, and no open/claimed `REPLENISH` task exists for the bin and SKU.
+   - Creates `REPLENISH` floor task with `qty = min(reserveQty, max_qty - current_qty)`.
+2. **Execution:**
+   - Operator scans source bin, SKU, and destination bin.
+   - Moves stock `BIN -> BIN` via `postLedger(..., type: 'REPLENISH')`.
+   - Syncs `location_balances`, `inventory`, and `bins.current_qty`.
+
+### 20.4 Re-Slotting What-If Simulation & Approval
+1. **Simulation (`reslotRepo.ts`):**
+   - Evaluates fast-moving Class A items on upper/far shelves, heavy items on high shelves, and slow-moving items in pick-face bins.
+   - Calculates benefit-to-effort ratio: `estimated_time_saving_sec / (proposed_moves * 120s) >= system_config('reslot.benefit_effort_ratio', 2.0)`.
+   - Records run in `reslot_runs` with status `SIMULATED`.
+2. **Approval:**
+   - Manager approves simulated run via `POST /api/reslot/:ref/approve`.
+   - Run transitions to `APPROVED`.
+   - Automatically generates individual `RELOCATE` floor tasks for operators to execute.
+
+### 20.5 Gateway API Endpoints & Permissions
+- `POST /api/placement/recommend` (`placement:recommend` - OPERATOR, MANAGER): Recommends bins with explainable factor breakdown and rationale.
+- `POST /api/floor-tasks/:ref/replenish` (`relocate:execute` - OPERATOR): Executes 3-scan physical replenishment move.
+- `POST /api/reslot/simulate` (`reslot:simulate` - MANAGER): Simulates re-slotting run with benefit-to-effort threshold check.
+- `POST /api/reslot/:ref/approve` (`reslot:approve` - MANAGER): Approves run and spawns `RELOCATE` floor tasks.
+- `GET /api/reslot` & `GET /api/reslot/:ref` (`reslot:simulate` - MANAGER): Lists past runs and inspects proposed moves.
+
+### 20.6 Frontend Interfaces
+- `apps/web/src/components/AllocationModal.tsx`: Added "Recommendation Rationale" callout box (`data-testid="alloc-recommendation-explanation"`) displaying plain-language explanation and factor scoring details.
+- `apps/web/src/components/ReslotWhatIfPanel.tsx`: Re-slotting What-If simulator with strategy selector, simulation metrics (moves, time saved, benefit-to-effort ratio), proposed moves table, past runs history, and Manager approval action.
+- `apps/web/src/pages/WarehousePage.tsx`: Added "Re-slot What-If" tab (`data-testid="view-tab-reslot"`).
+
+### 20.7 Verification Results
+- `tests/integration/replenishReslot.test.ts`: 7/7 tests passed.
+- `tests/integration/inboundFefo.test.ts`: 7/7 tests passed (including FEFO allocation, expiry threshold, and RTV).
+- Comprehensive test suite: **420/420 tests passed across all 40 test files (100%)**.
+- `npm run verify:integrity`: All 13 integrity checks PASSED on physical `data/warehouse.db`.
+- `npm run build -w @dark-storage/web`: Production bundle compiled cleanly with Vite in 1.19s.
+- `npx tsx scripts/smoke.ts`: 8/8 smoke checks passed.
+

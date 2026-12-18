@@ -15,14 +15,23 @@ export function clearConfigCache(): void {
   configCache.clear();
 }
 
-export function getConfig<T = any>(db: Database.Database, key: string): T {
+function getTypeColumn(db: Database.Database): string {
+  const cols = (db.prepare('PRAGMA table_info(system_config)').all() as { name: string }[]).map(c => c.name);
+  if (cols.includes('type') && cols.includes('value_type')) {
+    return 'COALESCE(type, value_type) AS type';
+  }
+  return cols.includes('type') ? 'type' : 'value_type AS type';
+}
+
+export function getConfig<T = any>(db: Database.Database, key: string, defaultValue?: T): T {
   const now = Date.now();
   const cached = configCache.get(key);
   if (cached && cached.expiresAt > now) {
     return cached.value as T;
   }
 
-  const row = db.prepare('SELECT key, value, type, grp FROM system_config WHERE key = ?').get(key) as {
+  const typeCol = getTypeColumn(db);
+  const row = db.prepare(`SELECT key, value, ${typeCol}, grp FROM system_config WHERE key = ?`).get(key) as {
     key: string;
     value: string;
     type: string;
@@ -30,6 +39,9 @@ export function getConfig<T = any>(db: Database.Database, key: string): T {
   } | undefined;
 
   if (!row) {
+    if (defaultValue !== undefined) {
+      return defaultValue;
+    }
     throw new AppError('NOT_FOUND', 404, `Config key "${key}" not found`);
   }
 
@@ -53,7 +65,8 @@ export function getConfig<T = any>(db: Database.Database, key: string): T {
 }
 
 export function getAllConfig(db: Database.Database): Record<string, any> {
-  const rows = db.prepare('SELECT key, value, type, grp, description, updated_at, updated_by FROM system_config').all() as {
+  const typeCol = getTypeColumn(db);
+  const rows = db.prepare(`SELECT key, value, ${typeCol}, grp, description, updated_at, updated_by FROM system_config`).all() as {
     key: string;
     value: string;
     type: string;
@@ -89,7 +102,8 @@ export function setConfig(
   value: string | number | boolean,
   actorId: string
 ): { key: string; value: any; grp: string } {
-  const row = db.prepare('SELECT key, type, grp FROM system_config WHERE key = ?').get(key) as {
+  const typeCol = getTypeColumn(db);
+  const row = db.prepare(`SELECT key, ${typeCol}, grp FROM system_config WHERE key = ?`).get(key) as {
     key: string;
     type: string;
     grp: 'THRESHOLD' | 'WEIGHT';

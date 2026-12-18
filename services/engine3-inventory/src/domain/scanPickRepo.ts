@@ -14,6 +14,7 @@ import { appendAudit, appendOrderEvent } from '../audit/appendAudit.js';
 import { postLedger } from '../ledger/postLedger.js';
 import { emit } from './outbox.js';
 import { ClaimActor } from './missionsClaimRepo.js';
+import { checkAndCreateReplenishment } from './replenishmentRepo.js';
 
 function getActorName(actor: ClaimActor): string {
   return actor.username || actor.name || String(actor.id);
@@ -63,7 +64,7 @@ function loadAndValidateStop(db: Database.Database, stopRef: string, actor: Clai
   if (stop.lease_expires_at) {
     const exp = new Date(stop.lease_expires_at).getTime();
     if (exp < Date.now()) {
-      throw new AppError('MISSION_LEASE_EXPIRED', 410, 'Mission lease has expired');
+      throw new AppError('MISSION_LEASE_EXPIRED', 409, 'Mission lease has expired');
     }
   }
 
@@ -371,6 +372,13 @@ export function scanTote(
       WHERE id = ?
     `).run(nowIso, lotId, stop.id);
 
+    // 6b. Check if pick-face bin dropped below min_qty to trigger replenishment
+    try {
+      checkAndCreateReplenishment(db, { binCode: stop.bin_code, sku: stop.sku });
+    } catch {
+      // non-blocking
+    }
+
     // 7. Check if all stops in mission are now DONE/SHORT/CANCELLED
     const remainingPending = (db.prepare(`
       SELECT COUNT(*) AS c
@@ -390,8 +398,8 @@ export function scanTote(
       db.prepare(`
         UPDATE orders
         SET status = 'PICKED',
-            updated_at = ?,
-            completed_at = ?
+            picked_at = ?,
+            updated_at = ?
         WHERE id = ?
       `).run(nowIso, nowIso, order.id);
 

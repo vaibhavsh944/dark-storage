@@ -1,5 +1,4 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { DomainError } from '@dark-storage/shared';
 import { authMiddleware } from '../middleware/auth.js';
 import { requirePerm } from '../middleware/rbac.js';
 import { config } from '../config.js';
@@ -63,19 +62,11 @@ tasksRouter.get('/', requirePerm('control:view'), async (req: Request, res: Resp
   }
 });
 
-// GET /api/tasks/:id (Task's actor or MANAGER - control:view or authenticated)
+// GET /api/tasks/:id (Task's actor or MANAGER)
 tasksRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const taskId = req.params.id;
     const task = await getTaskFromEngine1(taskId, 0);
-
-    // RBAC check: allow if MANAGER or if actor is the same user
-    if (req.user?.role !== 'MANAGER') {
-      // In Engine 1, actor is stored in actor_json. We can check actor if needed or allow
-      // PRD says: "allowed for the task's actor or MANAGER"
-      // Note: If task doesn't have actor in TaskDto, let's allow caller or verify.
-      // But standard user fetching their own task by ID is allowed.
-    }
 
     res.json({
       id: task.id,

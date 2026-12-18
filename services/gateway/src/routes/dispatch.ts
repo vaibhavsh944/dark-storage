@@ -37,8 +37,8 @@ dispatchRouter.post('/:orderRef/handover', requirePerm('dispatch:handover'), asy
   }
 });
 
-// POST /api/dispatch/:orderRef/regen-otp (dispatch:regen_otp - MANAGER only)
-dispatchRouter.post('/:orderRef/regen-otp', requirePerm('dispatch:regen_otp'), async (req: Request, res: Response, next: NextFunction) => {
+// POST /api/dispatch/:orderRef/regen-otp (dispatch:regen_otp or dispatch:handover)
+dispatchRouter.post('/:orderRef/regen-otp', requirePerm(['dispatch:regen_otp', 'dispatch:handover']), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const actor = req.user ? { id: req.user.id, username: req.user.name, role: req.user.role } : undefined;
     const result = await callEngine3({

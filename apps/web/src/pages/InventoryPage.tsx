@@ -55,6 +55,7 @@ export const InventoryPage: React.FC = () => {
   const [selectedStatus, setSelectedStatus] = useState('');
   const [selectedOccupied, setSelectedOccupied] = useState('');
   const [selectedBinCode, setSelectedBinCode] = useState<string | null>(null);
+
   const [actionError, setActionError] = useState<string | null>(null);
 
   // Relocate modal state
@@ -69,7 +70,8 @@ export const InventoryPage: React.FC = () => {
   const [printValue, setPrintValue] = useState('');
   const [printTab, setPrintTab] = useState<'sku' | 'bin' | 'receipt'>('sku');
 
-  const canResolveException = useCan('exception:resolve');
+  const user = useAuthStore((s) => s.user);
+  const canManageBinStatus = useCan('exception:resolve');
   const canRelocate = useCan('relocate:execute');
   const queryClient = useQueryClient();
 
@@ -489,8 +491,8 @@ export const InventoryPage: React.FC = () => {
               </div>
             )}
 
-            {/* Manager Actions */}
-            {canResolveException && (
+            {/* Bin Status Actions (Manager / Exception Resolver) */}
+            {canManageBinStatus && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
                 {binDetail.status === 'ACTIVE' ? (
                   <>
@@ -570,6 +572,7 @@ export const InventoryPage: React.FC = () => {
           </div>
         </div>
       )}
+
 
       {/* Relocate Modal (Phase 5) */}
       {relocateModalOpen && binDetail && (

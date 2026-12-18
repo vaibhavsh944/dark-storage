@@ -47,7 +47,7 @@ export function toPickerMissionDTO(db: Database.Database, missionRow: any): Pick
     LEFT JOIN products p ON p.sku = s.sku
     LEFT JOIN bins b ON b.code = s.bin_code
     LEFT JOIN shelves sh ON sh.code = b.shelf_code
-    WHERE s.mission_id = ?
+    WHERE s.mission_id = ? AND COALESCE(s.step, '') != 'CANCELLED'
     ORDER BY s.seq ASC
   `).all(missionRow.id) as Array<{
     stop_id: number;
@@ -82,7 +82,7 @@ export function toPickerMissionDTO(db: Database.Database, missionRow: any): Pick
     };
   });
 
-  const doneStops = stops.filter(s => s.step === 'DONE').length;
+  const doneStops = stops.filter(s => s.step === 'DONE' || s.step === 'SHORT').length;
 
   return {
     missionRef,
@@ -205,6 +205,7 @@ export function toCountTaskDTO(taskRow: any): CountTaskDTO {
   return {
     taskRef: taskRow.task_ref,
     type: 'COUNT',
+    status: taskRow.status,
     binCode: taskRow.bin_code,
     sku: taskRow.sku,
     round,

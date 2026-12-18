@@ -33,25 +33,145 @@ export function closeReservationIfDone(db: Database.Database, reservationId: num
   }
 }
 
+export interface EligibleStockItem {
+  bin_code: string;
+  sku: string;
+  available_qty: number;
+  lot_id: string | null;
+  expiry_date: string | null;
+  shelf_code?: string;
+  level?: number;
+  capacity?: number;
+  nav_node_id?: string;
+}
+
+export function getEligibleStock(
+  db: Database.Database,
+  sku: string,
+  options: { excludeBins?: string[]; minExpiryDays?: number } = {}
+): EligibleStockItem[] {
+  const exclude = options.excludeBins || [];
+  let query = `
+    SELECT
+      v.bin_code,
+      v.sku,
+      v.available_qty,
+      i.lot_id,
+      l.expiry_date,
+      v.shelf_code,
+      v.level,
+      v.capacity,
+      v.nav_node_id
+    FROM v_available_stock v
+    JOIN inventory i ON i.bin_code = v.bin_code AND i.sku = v.sku
+    LEFT JOIN lots l ON l.lot_id = i.lot_id
+    WHERE v.sku = ? COLLATE NOCASE
+      AND v.available_qty > 0
+  `;
+  const params: any[] = [sku];
+
+  if (exclude.length > 0) {
+    query += ` AND v.bin_code NOT IN (${exclude.map(() => '?').join(',')})`;
+    params.push(...exclude);
+  }
+
+  query += ` ORDER BY l.expiry_date ASC, v.bin_code ASC`;
+
+  const rows = db.prepare(query).all(...params) as EligibleStockItem[];
+
+  let minDays = options.minExpiryDays;
+  if (minDays === undefined) {
+    try {
+      const cfg = db.prepare("SELECT value FROM system_config WHERE key = 'fefo.min_days_to_expiry_at_pick'").get() as
+        | { value: string }
+        | undefined;
+      minDays = cfg ? parseFloat(cfg.value) : 1;
+    } catch {
+      minDays = 1;
+    }
+  }
+
+  const nowMs = Date.now();
+  const minExpiryThresholdMs = nowMs + minDays * 24 * 60 * 60 * 1000;
+
+  return rows.filter((r) => {
+    if (!r.expiry_date) return true;
+    const expiryMs = new Date(r.expiry_date).getTime();
+    if (isNaN(expiryMs)) return true;
+    return expiryMs >= minExpiryThresholdMs;
+  });
+}
+
 export function allocateStock(
   db: Database.Database,
   sku: string,
   qty: number,
-  options: { excludeBins?: string[] } = {}
+  options: { excludeBins?: string[]; minExpiryDays?: number } = {}
 ): Array<{ bin: string; qty: number }> | null {
-  const exclude = options.excludeBins || [];
-  let query = 'SELECT bin_code, available_qty FROM v_available_stock WHERE sku = ? COLLATE NOCASE';
-  const params: any[] = [sku];
-
-  if (exclude.length > 0) {
-    query += ` AND bin_code NOT IN (${exclude.map(() => '?').join(',')})`;
-    params.push(...exclude);
-  }
-
-  const rows = db.prepare(query).all(...params) as Array<{ bin_code: string; available_qty: number }>;
+  const rows = getEligibleStock(db, sku, options);
 
   const totalAvailable = rows.reduce((acc, r) => acc + r.available_qty, 0);
   if (totalAvailable < qty) {
+    return null;
+  }
+
+  const hasExpiry = rows.some((r) => r.expiry_date != null);
+
+  if (hasExpiry) {
+    // FEFO: group by distinct expiry dates to prioritize earlier expiring lots
+    const groups = new Map<string, EligibleStockItem[]>();
+    for (const r of rows) {
+      const key = r.expiry_date || '9999-12-31';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(r);
+    }
+
+    const sortedDates = Array.from(groups.keys()).sort();
+    const plan: Array<{ bin: string; qty: number }> = [];
+    let remaining = qty;
+
+    for (const expDate of sortedDates) {
+      if (remaining <= 0) break;
+      const binGroup = groups.get(expDate)!;
+      const groupTotal = binGroup.reduce((sum, b) => sum + b.available_qty, 0);
+
+      if (remaining <= groupTotal) {
+        // This expiry group can satisfy remaining qty
+        const single = binGroup
+          .filter((b) => b.available_qty >= remaining)
+          .sort((a, b) => a.available_qty - b.available_qty || a.bin_code.localeCompare(b.bin_code));
+
+        if (single.length > 0) {
+          plan.push({ bin: single[0].bin_code, qty: remaining });
+          remaining = 0;
+          break;
+        }
+
+        const sortedBins = [...binGroup].sort(
+          (a, b) => b.available_qty - a.available_qty || a.bin_code.localeCompare(b.bin_code)
+        );
+        for (const b of sortedBins) {
+          if (remaining <= 0) break;
+          const take = Math.min(remaining, b.available_qty);
+          plan.push({ bin: b.bin_code, qty: take });
+          remaining -= take;
+        }
+      } else {
+        const sortedBins = [...binGroup].sort(
+          (a, b) => b.available_qty - a.available_qty || a.bin_code.localeCompare(b.bin_code)
+        );
+        for (const b of sortedBins) {
+          if (remaining <= 0) break;
+          const take = Math.min(remaining, b.available_qty);
+          plan.push({ bin: b.bin_code, qty: take });
+          remaining -= take;
+        }
+      }
+    }
+
+    if (remaining === 0) {
+      return plan;
+    }
     return null;
   }
 
@@ -92,6 +212,7 @@ export function executeReserveOrder(
     notes?: string | null;
     lines: Array<{ sku: string; qty: number }>;
     actor: { id: number; name?: string; display_name?: string; role: string };
+    requested_by_user_id?: number;
   },
   hooks?: { afterStep?: (stepName: string) => void }
 ): OrderDto {
@@ -129,10 +250,8 @@ export function executeReserveOrder(
   // Pre-check ATP for all lines BEFORE nextRef so no order ref is consumed on shortage
   const shortages: Array<{ sku: string; product_name: string; requested: number; available: number }> = [];
   for (const line of params.lines) {
-    const atpRow = db
-      .prepare('SELECT COALESCE(SUM(available_qty), 0) AS atp FROM v_available_stock WHERE sku = ? COLLATE NOCASE')
-      .get(line.sku) as { atp: number };
-    const atp = atpRow.atp;
+    const eligible = getEligibleStock(db, line.sku);
+    const atp = eligible.reduce((acc, r) => acc + r.available_qty, 0);
     if (atp < line.qty) {
       const prod = db.prepare('SELECT name FROM products WHERE sku = ? COLLATE NOCASE').get(line.sku) as { name: string };
       shortages.push({
@@ -154,6 +273,9 @@ export function executeReserveOrder(
   const orderType = params.order_type || 'CUSTOMER';
   const priority = params.priority || 'NORMAL';
 
+  const requestedByUserId =
+    params.requested_by_user_id ?? (params.actor.role === 'CUSTOMER' ? 1 : params.actor.id);
+
   const orderResult = db
     .prepare(
       `
@@ -167,7 +289,7 @@ export function executeReserveOrder(
       priority,
       params.customer_ref || null,
       params.notes || null,
-      params.actor.id,
+      requestedByUserId,
       nowIso,
       nowIso
     );
@@ -420,8 +542,36 @@ export function getOrder(db: Database.Database, ref: string): OrderDto | null {
   if (!order) return null;
 
   // Requester name
-  const user = db.prepare('SELECT display_name FROM users WHERE id = ?').get(order.requested_by) as { display_name: string } | undefined;
-  const requestedByName = user?.display_name || `User #${order.requested_by}`;
+  let requestedByName = `User #${order.requested_by}`;
+  let customerDisplayName: string | null = null;
+  const isCustomerPortalOrder = order.channel === 'CUSTOMER_PORTAL' || order.customer_ref?.startsWith('CUST-');
+
+  if (isCustomerPortalOrder) {
+    const custLink = db
+      .prepare(
+        `
+      SELECT col.customer_order_ref, ca.display_name, ca.email_normalized
+      FROM customer_order_links col
+      JOIN customer_accounts ca ON ca.id = col.customer_id
+      WHERE col.order_ref = ?
+    `
+      )
+      .get(order.ref) as { customer_order_ref: string; display_name: string; email_normalized: string } | undefined;
+    if (custLink) {
+      customerDisplayName = custLink.display_name;
+      requestedByName = `${custLink.display_name} (Storefront Customer)`;
+    } else {
+      const user = db.prepare('SELECT display_name FROM users WHERE id = ?').get(order.requested_by) as
+        | { display_name: string }
+        | undefined;
+      requestedByName = user?.display_name || `User #${order.requested_by}`;
+    }
+  } else {
+    const user = db.prepare('SELECT display_name FROM users WHERE id = ?').get(order.requested_by) as
+      | { display_name: string }
+      | undefined;
+    requestedByName = user?.display_name || `User #${order.requested_by}`;
+  }
 
   // Picker name
   let assignedPickerName: string | null = null;
@@ -485,17 +635,36 @@ export function getOrder(db: Database.Database, ref: string): OrderDto | null {
 
   // Audit log
   const auditRows = db
-    .prepare("SELECT occurred_at, action, actor_user_id, details_json FROM audit_log WHERE entity_type = 'ORDER' AND entity_id = ? ORDER BY id ASC")
+    .prepare(
+      "SELECT occurred_at, action, actor_user_id, actor_role, role, details_json FROM audit_log WHERE entity_type = 'ORDER' AND entity_id = ? ORDER BY id ASC"
+    )
     .all(ref) as any[];
 
   const auditList = auditRows.map((a) => {
-    const actorUser = a.actor_user_id
-      ? (db.prepare('SELECT display_name FROM users WHERE id = ?').get(a.actor_user_id) as { display_name: string })
-      : null;
+    let by = 'System';
+    const effectiveRole = a.actor_role || a.role;
+    if (
+      effectiveRole === 'CUSTOMER' ||
+      (isCustomerPortalOrder && (a.action === 'ORDER_CREATED' || a.action === 'CUSTOMER_ORDER_PLACED'))
+    ) {
+      const custName =
+        customerDisplayName ||
+        (a.actor_user_id
+          ? (db.prepare('SELECT display_name FROM customer_accounts WHERE id = ?').get(a.actor_user_id) as
+              | { display_name: string }
+              | undefined)?.display_name
+          : null);
+      by = custName ? `${custName} (Customer)` : 'Customer';
+    } else if (a.actor_user_id) {
+      const actorUser = db.prepare('SELECT display_name FROM users WHERE id = ?').get(a.actor_user_id) as
+        | { display_name: string }
+        | undefined;
+      by = actorUser?.display_name || `User #${a.actor_user_id}`;
+    }
     return {
       at: a.occurred_at,
       action: a.action,
-      by: actorUser?.display_name || 'System',
+      by,
       details: a.details_json ? JSON.parse(a.details_json) : undefined
     };
   });
@@ -506,6 +675,7 @@ export function getOrder(db: Database.Database, ref: string): OrderDto | null {
     priority: order.priority,
     status: order.status,
     customer_ref: order.customer_ref,
+    channel: order.channel || 'INTERNAL',
     notes: order.notes,
     requested_by: requestedByName,
     created_at: order.created_at,

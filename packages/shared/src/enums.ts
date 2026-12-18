@@ -34,10 +34,10 @@ export type FulfilmentType = (typeof FULFILMENT_TYPES)[number];
 export const RESERVATION_STATUSES = ['HELD', 'CONSUMED', 'RELEASED'] as const;
 export type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
 
-export const MISSION_STATUSES = ['ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] as const;
+export const MISSION_STATUSES = ['CREATED', 'ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] as const;
 export type MissionStatus = (typeof MISSION_STATUSES)[number];
 
-export const PICK_STOP_STATUSES = ['PENDING', 'PICKED', 'EXCEPTION_OPEN', 'RESOLVED'] as const;
+export const PICK_STOP_STATUSES = ['PENDING', 'IN_PROGRESS', 'CONFIRMED', 'PICKED', 'EXCEPTION_OPEN', 'RESOLVED', 'SHORT'] as const;
 export type PickStopStatus = (typeof PICK_STOP_STATUSES)[number];
 
 export const EXCEPTION_TYPES = ['BIN_EMPTY', 'DAMAGED', 'SHORT_PICK', 'WRONG_PRODUCT', 'OTHER'] as const;

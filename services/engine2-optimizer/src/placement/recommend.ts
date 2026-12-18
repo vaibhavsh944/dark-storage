@@ -11,6 +11,7 @@ export interface RecommendOptions {
   allow_partial?: boolean;
   include_all?: boolean;
   max_alternatives?: number;
+  explainable?: boolean;
 }
 
 export interface ScoredCandidate {
@@ -61,11 +62,44 @@ function buildReasonText(
   breakdown: FactorBreakdown[],
   dist: number,
   canFitFull: boolean,
-  isConsolidation: boolean
+  isConsolidation: boolean,
+  context?: {
+    binCode: string;
+    level: number;
+    weightG: number;
+    zoneRole: string;
+    abcClass: string;
+    capacity: number;
+    suggestedQty: number;
+  }
 ): string {
+  const parts: string[] = [];
+
+  if (context) {
+    if (context.weightG >= 1000 && context.level <= 2) {
+      parts.push(`Heavy product (${context.weightG}g) placed at ergonomic lower shelf (Level ${context.level})`);
+    } else if (context.weightG < 500 && context.level >= 2) {
+      parts.push(`Lightweight product (${context.weightG}g) suited for Level ${context.level}`);
+    }
+
+    if (context.zoneRole === 'PICK_FACE') {
+      parts.push('Accessible PICK_FACE bin');
+    } else if (context.zoneRole === 'RESERVE') {
+      parts.push('Reserve bulk storage');
+    }
+
+    if (isConsolidation) {
+      parts.push(canFitFull ? `Consolidates existing SKU stock with full ${context.suggestedQty} units fitting` : 'Consolidates existing SKU stock');
+    } else {
+      parts.push(`Optimal capacity fit (${context.suggestedQty}/${context.capacity} units)`);
+    }
+
+    parts.push(`${dist.toFixed(1)}m from receiving`);
+    return parts.join('; ') + '.';
+  }
+
   // Sort breakdown by contribution DESC
   const sorted = [...breakdown].sort((a, b) => b.contribution - a.contribution);
-  const parts: string[] = [];
 
   if (isConsolidation) {
     parts.push(
@@ -77,10 +111,14 @@ function buildReasonText(
     const topFactor = sorted[0];
     if (topFactor.factor === 'distance') {
       parts.push(`Shortest distance from receiving (${dist.toFixed(1)} units)`);
-    } else if (topFactor.factor === 'utilization') {
+    } else if (topFactor.factor === 'capacity' || topFactor.factor === 'utilization') {
       parts.push('High capacity utilization');
-    } else if (topFactor.factor === 'affinity') {
+    } else if (topFactor.factor === 'compat' || topFactor.factor === 'affinity') {
       parts.push('High product category affinity with neighbours');
+    } else if (topFactor.factor === 'weight_level') {
+      parts.push('Ergonomic shelf level for product weight');
+    } else if (topFactor.factor === 'zone') {
+      parts.push('Optimal storage zone role');
     } else {
       parts.push('Empty bin with optimal location');
     }
@@ -94,7 +132,7 @@ export function recommendPlacement(
   db: Database.Database,
   opts: RecommendOptions
 ): RecommendationResponse {
-  const { sku, qty, allow_partial = true, include_all = false, max_alternatives = 10 } = opts;
+  const { sku, qty, allow_partial = true, include_all = false, max_alternatives = 10, explainable = false } = opts;
 
   const snapshot = loadPlacementSnapshot(db, sku);
   const graph = loadGraph(db);
@@ -131,8 +169,10 @@ export function recommendPlacement(
     SKU_CONFLICT: 0,
     BIN_BLOCKED: 0,
     BIN_DAMAGED: 0,
+    BIN_FROZEN: 0,
     SHELF_UNAVAILABLE: 0,
     STORAGE_CLASS_MISMATCH: 0,
+    TEMPERATURE_MISMATCH: 0,
     BIN_FULL: 0,
     INSUFFICIENT_CAPACITY: 0,
     RECOUNT_REQUIRED: 0
@@ -158,7 +198,8 @@ export function recommendPlacement(
     }
 
     // Bin is valid
-    const dist = distances.get(bin.nav_node_id) ?? 0;
+    const rawDist = distances.get(bin.nav_node_id);
+    const dist = rawDist !== undefined && Number.isFinite(rawDist) ? rawDist : maxDist;
 
     // Neighbours at the same nav node
     const nodeBins = snapshot.binsByNode.get(bin.nav_node_id) || [];
@@ -181,7 +222,16 @@ export function recommendPlacement(
       occupiedNeighbours: occupiedNeighbours.length,
       skuPickedUnits,
       totalPickHistorySkus,
-      skusWithStrictlyFewerPicks
+      skusWithStrictlyFewerPicks,
+      explainable,
+      weight_g: snapshot.product.weight_g,
+      level: bin.level,
+      zone_role: bin.zone_role,
+      temp_zone: bin.temp_zone,
+      productTempZone: snapshot.product.temp_zone,
+      compat_group: snapshot.product.compat_group,
+      fragile: snapshot.product.fragile,
+      abc_class: snapshot.product.abc_class
     });
 
     if (!scoringMeta) {
@@ -205,7 +255,15 @@ export function recommendPlacement(
       distance: dist,
       score: scoreRes.score,
       breakdown: scoreRes.breakdown,
-      reason: buildReasonText(scoreRes.breakdown, dist, filterRes.can_fit_full, isConsolidation)
+      reason: buildReasonText(scoreRes.breakdown, dist, filterRes.can_fit_full, isConsolidation, {
+        binCode: bin.bin_code,
+        level: bin.level,
+        weightG: snapshot.product.weight_g,
+        zoneRole: bin.zone_role,
+        abcClass: snapshot.product.abc_class,
+        capacity: bin.capacity,
+        suggestedQty: filterRes.suggested_qty
+      })
     };
 
     validCandidates.push(candidate);
@@ -235,7 +293,12 @@ export function recommendPlacement(
       occupiedNeighbours: 0,
       skuPickedUnits,
       totalPickHistorySkus,
-      skusWithStrictlyFewerPicks
+      skusWithStrictlyFewerPicks,
+      explainable,
+      weight_g: snapshot.product.weight_g,
+      level: 1,
+      zone_role: 'PICK_FACE',
+      abc_class: snapshot.product.abc_class
     });
     scoringMeta = {
       weights: dummyScore.weights,

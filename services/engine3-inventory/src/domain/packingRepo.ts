@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { DomainError, PackingQueueItemDto, PackingResultDto } from '@dark-storage/shared';
 import { nextRef } from './ids.js';
-import { audit } from './audit.js';
+import { audit, appendOrderEvent } from './audit.js';
 import { emit } from './outbox.js';
 
 export function getPackingQueue(db: Database.Database): { items: PackingQueueItemDto[] } {
@@ -21,8 +21,12 @@ export function getPackingQueue(db: Database.Database): { items: PackingQueueIte
   for (const o of orders) {
     // Latest mission
     const mission = db
-      .prepare('SELECT ref FROM missions WHERE order_id = ? ORDER BY id DESC LIMIT 1')
-      .get(o.id) as { ref: string } | undefined;
+      .prepare('SELECT ref, tote_code FROM missions WHERE order_id = ? ORDER BY id DESC LIMIT 1')
+      .get(o.id) as { ref: string; tote_code: string | null } | undefined;
+
+    const toteRow = db
+      .prepare("SELECT tote_code FROM totes WHERE order_ref = ? AND status != 'FREE' LIMIT 1")
+      .get(o.ref) as { tote_code: string } | undefined;
 
     // Lines
     const lines = db
@@ -76,6 +80,7 @@ export function getPackingQueue(db: Database.Database): { items: PackingQueueIte
       customer_ref: o.customer_ref,
       priority: o.priority,
       mission_ref: mission?.ref || null,
+      tote_code: toteRow?.tote_code || mission?.tote_code || null,
       lines,
       total_ordered: totalOrdered,
       total_picked: totalPicked,
@@ -108,6 +113,10 @@ export function executePackOrder(
     throw new DomainError('ORDER_STATE_INVALID', `Order ${params.order_ref} is in status ${order.status}, expected PICKED`, {
       status: order.status
     });
+  }
+
+  if (order.requested_by === params.actor.id) {
+    throw new DomainError('SOD_VIOLATION', 'The order creator cannot pack their own order');
   }
 
   // 2. latest mission of the order is COMPLETED -> else PACK_INCOMPLETE
@@ -210,6 +219,18 @@ export function executePackOrder(
     WHERE id = ?
   `
   ).run(fulfilmentType, nowIso, nowIso, order.id);
+
+  appendOrderEvent(db, {
+    orderRef: order.ref,
+    event: 'order.packed',
+    actor: { id: params.actor.id, role: params.actor.role },
+    payload: {
+      packing_ref: packRef,
+      fulfilment_type: fulfilmentType,
+      total_ordered: totalOrdered,
+      total_picked: totalPicked
+    }
+  });
 
   // 9. audit ORDER_PACKED ; emit 'order.completed' {ref, fulfilment_type} ; 'order.status_changed'
   audit(db, {

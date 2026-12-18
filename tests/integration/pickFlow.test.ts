@@ -153,9 +153,9 @@ describe('Picker 3-Step Scan & Flow Integration Tests', () => {
     expect(mFinal.completed_at).toBeTruthy();
     expect(mFinal.tote_code).toBe('TOTE-001');
 
-    const oFinal = db.prepare('SELECT status, completed_at FROM orders WHERE id = 1').get() as any;
+    const oFinal = db.prepare('SELECT status, picked_at FROM orders WHERE id = 1').get() as any;
     expect(oFinal.status).toBe('PICKED');
-    expect(oFinal.completed_at).toBeTruthy();
+    expect(oFinal.picked_at).toBeTruthy();
 
     const tFinal = db.prepare('SELECT status FROM totes WHERE tote_code = ?').get('TOTE-001') as any;
     expect(tFinal.status).toBe('AWAITING_PACK');

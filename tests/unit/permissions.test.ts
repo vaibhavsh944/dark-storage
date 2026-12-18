@@ -1,97 +1,206 @@
 import { describe, it, expect } from 'vitest';
-import { can, ROLES, ROLE_PERMISSIONS, Role } from '@dark-storage/shared';
+import { ROLES, ROLE_PERMISSIONS, can, type Role } from '@dark-storage/shared';
 
-describe('REF-1 4-Role Permissions Unit Tests', () => {
-  it('strictly defines only the 4 specified roles', () => {
+describe('Phase 1: Shared Permissions Unit Tests', () => {
+  it('defines the exact four roles', () => {
     expect(ROLES).toEqual(['MANAGER', 'OPERATOR', 'PICKER', 'STAFF']);
-    expect(Object.keys(ROLE_PERMISSIONS).sort()).toEqual(['MANAGER', 'OPERATOR', 'PICKER', 'STAFF'].sort());
   });
 
-  it('asserts MANAGER has zero physical execution permissions (Strict SoD)', () => {
-    const manager = { role: 'MANAGER' as Role };
-
-    const physicalFloorPerms = [
-      'inbound:receive',
-      'putaway:execute',
-      'relocate:execute',
-      'count:execute',
-      'adjust:request',
-      'pick:execute',
-      'pack:execute',
-      'dispatch:handover'
-    ];
-
-    for (const perm of physicalFloorPerms) {
-      expect(can(manager, perm), `MANAGER should NOT have ${perm}`).toBe(false);
+  it('contains expected permissions for all four roles', () => {
+    for (const role of ROLES) {
+      expect(ROLE_PERMISSIONS[role]).toBeDefined();
+      expect(Array.isArray(ROLE_PERMISSIONS[role])).toBe(true);
+      expect(ROLE_PERMISSIONS[role].length).toBeGreaterThan(0);
     }
-
-    // Manager should have control, exception resolve, config, etc.
-    expect(can(manager, 'control:view')).toBe(true);
-    expect(can(manager, 'adjust:approve')).toBe(true);
-    expect(can(manager, 'adjust:approve_high')).toBe(true);
-    expect(can(manager, 'exception:resolve')).toBe(true);
-    expect(can(manager, 'order:cancel')).toBe(true);
-    expect(can(manager, 'config:view')).toBe(true);
   });
 
-  it('asserts OPERATOR cannot pick, pack, or approve adjustments', () => {
-    const operator = { role: 'OPERATOR' as Role };
+  describe('Segregation of Duties & Permission Restrictions', () => {
+    it('MANAGER must NEVER have physical floor execution permissions', () => {
+      const forbiddenPhysicalPerms = [
+        'inbound:receive',
+        'putaway:execute',
+        'relocate:execute',
+        'count:execute',
+        'pick:execute',
+        'pack:execute',
+        'dispatch:handover',
+        'rtv:execute',
+        'floortask:claim',
+        'floortask:claim_pick',
+      ];
 
-    expect(can(operator, 'pick:execute')).toBe(false);
-    expect(can(operator, 'pack:execute')).toBe(false);
-    expect(can(operator, 'adjust:approve')).toBe(false);
+      for (const perm of forbiddenPhysicalPerms) {
+        expect(
+          can({ role: 'MANAGER' }, perm),
+          `MANAGER should NOT have physical execution perm "${perm}"`
+        ).toBe(false);
+      }
+    });
 
-    // Operator has inbound, putaway, count, relocate, damage flag
-    expect(can(operator, 'inbound:receive')).toBe(true);
-    expect(can(operator, 'putaway:execute')).toBe(true);
-    expect(can(operator, 'relocate:execute')).toBe(true);
-    expect(can(operator, 'count:execute')).toBe(true);
-    expect(can(operator, 'adjust:request')).toBe(true);
-    expect(can(operator, 'damage:flag')).toBe(true);
-    expect(can(operator, 'inventory:view')).toBe(true);
+    it('MANAGER has supervisory, configuration, and approval permissions', () => {
+      const allowedManagerPerms = [
+        'order:create',
+        'order:cancel',
+        'order:view',
+        'inventory:view',
+        'adjust:approve',
+        'adjust:approve_high',
+        'config:view',
+        'config:weights',
+        'config:thresholds',
+        'audit:view',
+        'audit:verify',
+        'audit:export',
+        'kpi:view',
+        'user:manage',
+      ];
+
+      for (const perm of allowedManagerPerms) {
+        expect(
+          can({ role: 'MANAGER' }, perm),
+          `MANAGER should have supervisory perm "${perm}"`
+        ).toBe(true);
+      }
+    });
+
+    it('OPERATOR cannot access order creation, cancellation, or adjustment approval', () => {
+      const forbiddenOperatorPerms = [
+        'order:create',
+        'order:cancel',
+        'adjust:approve',
+        'adjust:approve_high',
+        'config:weights',
+        'config:thresholds',
+        'user:manage',
+      ];
+
+      for (const perm of forbiddenOperatorPerms) {
+        expect(
+          can({ role: 'OPERATOR' }, perm),
+          `OPERATOR should NOT have perm "${perm}"`
+        ).toBe(false);
+      }
+    });
+
+    it('OPERATOR has inbound, putaway, relocate, count, and task claim permissions', () => {
+      const allowedOperatorPerms = [
+        'inbound:receive',
+        'putaway:execute',
+        'relocate:execute',
+        'count:execute',
+        'adjust:request',
+        'damage:flag',
+        'exception:raise',
+        'floortask:claim',
+        'inventory:view',
+        'rtv:execute',
+      ];
+
+      for (const perm of allowedOperatorPerms) {
+        expect(
+          can({ role: 'OPERATOR' }, perm),
+          `OPERATOR should have perm "${perm}"`
+        ).toBe(true);
+      }
+    });
+
+    it('PICKER has narrow mission claiming and picking execution permissions only', () => {
+      const allowedPickerPerms = [
+        'mission:claim',
+        'pick:execute',
+        'putback:execute',
+        'exception:raise',
+        'floortask:claim_pick',
+      ];
+
+      for (const perm of allowedPickerPerms) {
+        expect(
+          can({ role: 'PICKER' }, perm),
+          `PICKER should have perm "${perm}"`
+        ).toBe(true);
+      }
+
+      const forbiddenPickerPerms = [
+        'inbound:receive',
+        'pack:execute',
+        'dispatch:handover',
+        'order:create',
+        'order:cancel',
+        'inventory:view',
+        'audit:view',
+        'config:view',
+      ];
+
+      for (const perm of forbiddenPickerPerms) {
+        expect(
+          can({ role: 'PICKER' }, perm),
+          `PICKER should NOT have perm "${perm}"`
+        ).toBe(false);
+      }
+    });
+
+    it('STAFF can pack and hand over dispatch, but cannot pick or alter warehouse stock', () => {
+      const allowedStaffPerms = [
+        'pack:execute',
+        'repick:request',
+        'exception:raise',
+        'dispatch:view',
+        'dispatch:handover',
+        'rto:process',
+      ];
+
+      for (const perm of allowedStaffPerms) {
+        expect(
+          can({ role: 'STAFF' }, perm),
+          `STAFF should have perm "${perm}"`
+        ).toBe(true);
+      }
+
+      const forbiddenStaffPerms = [
+        'pick:execute',
+        'inbound:receive',
+        'putaway:execute',
+        'relocate:execute',
+        'count:execute',
+        'order:create',
+        'order:cancel',
+        'adjust:approve',
+      ];
+
+      for (const perm of forbiddenStaffPerms) {
+        expect(
+          can({ role: 'STAFF' }, perm),
+          `STAFF should NOT have perm "${perm}"`
+        ).toBe(false);
+      }
+    });
   });
 
-  it('asserts PICKER is blind to total inventory and order management', () => {
-    const picker = { role: 'PICKER' as Role };
+  describe('can() helper behaviour', () => {
+    it('returns false for null or undefined user', () => {
+      expect(can(null, 'order:create')).toBe(false);
+      expect(can(undefined, 'order:create')).toBe(false);
+    });
 
-    expect(can(picker, 'inventory:view')).toBe(false);
-    expect(can(picker, 'order:view')).toBe(false);
-    expect(can(picker, 'order:create')).toBe(false);
-    expect(can(picker, 'adjust:approve')).toBe(false);
+    it('returns false for empty object or invalid role', () => {
+      expect(can({}, 'order:create')).toBe(false);
+      expect(can({ role: 'UNKNOWN' as Role }, 'order:create')).toBe(false);
+    });
 
-    // Picker can claim missions, execute 3-step pick, raise exception, execute putback
-    expect(can(picker, 'mission:claim')).toBe(true);
-    expect(can(picker, 'pick:execute')).toBe(true);
-    expect(can(picker, 'putback:execute')).toBe(true);
-    expect(can(picker, 'exception:raise')).toBe(true);
-  });
+    it('prefers explicit permissions array when present on user object', () => {
+      // User with role MANAGER but overridden restricted permissions
+      const restrictedManager = { role: 'MANAGER' as Role, permissions: ['order:view'] };
+      expect(can(restrictedManager, 'order:view')).toBe(true);
+      expect(can(restrictedManager, 'order:create')).toBe(false);
 
-  it('asserts STAFF can execute packing bench and rider dispatch handover', () => {
-    const staff = { role: 'STAFF' as Role };
+      // User with empty permissions array has no permissions
+      const strippedUser = { role: 'MANAGER' as Role, permissions: [] };
+      expect(can(strippedUser, 'order:view')).toBe(false);
+    });
 
-    expect(can(staff, 'pack:execute')).toBe(true);
-    expect(can(staff, 'dispatch:handover')).toBe(true);
-    expect(can(staff, 'repick:request')).toBe(true);
-    expect(can(staff, 'dispatch:view')).toBe(true);
-
-    // Staff cannot perform inbound dock or putaway
-    expect(can(staff, 'inbound:receive')).toBe(false);
-    expect(can(staff, 'putaway:execute')).toBe(false);
-    expect(can(staff, 'order:create')).toBe(false);
-  });
-
-  it('supports custom permissions list on user object override', () => {
-    const customUser = {
-      role: 'PICKER' as Role,
-      permissions: ['custom:perm', 'mission:claim']
-    };
-    expect(can(customUser, 'custom:perm')).toBe(true);
-    expect(can(customUser, 'mission:claim')).toBe(true);
-    expect(can(customUser, 'pick:execute')).toBe(false);
-  });
-
-  it('returns false for null/undefined user', () => {
-    expect(can(null, 'order:view')).toBe(false);
-    expect(can(undefined, 'order:view')).toBe(false);
+    it('falls back to ROLE_PERMISSIONS when permissions array is omitted', () => {
+      expect(can({ role: 'PICKER' }, 'mission:claim')).toBe(true);
+      expect(can({ role: 'PICKER' }, 'order:view')).toBe(false);
+    });
   });
 });

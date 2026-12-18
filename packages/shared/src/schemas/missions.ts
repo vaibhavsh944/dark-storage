@@ -35,6 +35,7 @@ export interface PickStopDto {
   qty_required: number;
   qty_picked: number;
   status: PickStopStatus;
+  step?: string;
   confirmed_at: string | null;
 }
 
@@ -52,10 +53,10 @@ export interface MissionDto {
   order_id: number;
   order_ref: string;
   status: MissionStatus;
-  picker: {
+  picker?: {
     id: number;
     name: string;
-  };
+  } | null;
   route: {
     algorithm: RouteAlgorithm;
     total_distance: number;
@@ -70,10 +71,10 @@ export interface MissionDto {
   };
   stops: PickStopDto[];
   progress: MissionProgressDto;
-  assigned_by: {
+  assigned_by?: {
     id: number;
     name: string;
-  };
+  } | null;
   assigned_at: string;
   started_at: string | null;
   completed_at: string | null;

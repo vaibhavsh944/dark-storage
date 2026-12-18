@@ -12,18 +12,24 @@ export interface AppendAuditInput {
   actorRole?: string | null;
   actor?: AuditActor | null;
   action: string;
-  entityType: string;
+  entityType?: string;
+  entity_type?: string;
   entityId?: string;
+  entity_id?: string;
   entityRef?: string;
+  entity_ref?: string;
   details?: Record<string, unknown> | string | null;
   before?: unknown;
   after?: unknown;
   reasonCode?: string | null;
+  reason_code?: string | null;
   note?: string;
   ip?: string;
   requestId?: string;
+  request_id?: string;
   at?: string;
   occurredAt?: string;
+  occurred_at?: string;
 }
 
 export interface AppendOrderEventInput {
@@ -59,8 +65,9 @@ export function appendAudit(
   }
 
   const actorRole = input.actorRole ?? input.actor?.role ?? null;
-  const entityId = input.entityId ?? input.entityRef ?? '';
-  const reasonCode = input.reasonCode ?? null;
+  const entityType = input.entityType || (input as any).entity_type || '';
+  const entityId = input.entityId ?? input.entityRef ?? (input as any).entity_id ?? '';
+  const reasonCode = input.reasonCode ?? (input as any).reason_code ?? null;
   const requestId = input.requestId ?? null;
 
   // Format details
@@ -98,7 +105,7 @@ export function appendAudit(
     at,
     details: detailsStr,
     entity_id: entityId,
-    entity_type: input.entityType,
+    entity_type: entityType,
     reason_code: reasonCode,
     role: roleStr,
     seq
@@ -128,7 +135,7 @@ export function appendAudit(
     numericActorId, actorStr,
     roleStr, roleStr,
     input.action,
-    input.entityType,
+    entityType,
     entityId,
     detailsStr ?? '{}', detailsStr,
     requestId,

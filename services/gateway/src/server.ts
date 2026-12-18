@@ -28,6 +28,17 @@ import { configRouter } from './routes/config.js';
 import { ledgerRouter } from './routes/ledger.js';
 import { floorTasksRouter } from './routes/floorTasks.js';
 import { pickerRouter } from './routes/picker.js';
+import { adjustmentsRouter } from './routes/adjustments.js';
+import { relocationsRouter } from './routes/relocations.js';
+import { purchaseOrdersRouter } from './routes/purchaseOrders.js';
+import { rtvRouter } from './routes/rtv.js';
+import { reslotRouter } from './routes/reslot.js';
+import { customerAuthRouter } from './routes/customerAuth.js';
+import { storefrontRouter } from './routes/storefront.js';
+import { customerAddressesRouter } from './routes/customerAddresses.js';
+import { customerOrdersRouter } from './routes/customerOrders.js';
+import { customerRequestsRouter } from './routes/customerRequests.js';
+import { internalCustomerRequestsRouter } from './routes/internalCustomerRequests.js';
 
 export function createApp(): Express {
   const app = express();
@@ -70,6 +81,18 @@ export function createApp(): Express {
   app.use('/api/ledger', ledgerRouter);
   app.use('/api/floor-tasks', floorTasksRouter);
   app.use('/api/picker', pickerRouter);
+  app.use('/api/adjustments', adjustmentsRouter);
+  app.use('/api/relocations', relocationsRouter);
+  app.use('/api/purchase-orders', purchaseOrdersRouter);
+  app.use('/api/po', purchaseOrdersRouter);
+  app.use('/api/rtv', rtvRouter);
+  app.use('/api/reslot', reslotRouter);
+  app.use('/api/customer/auth', customerAuthRouter);
+  app.use('/api/customer/addresses', customerAddressesRouter);
+  app.use('/api/customer/orders', customerOrdersRouter);
+  app.use('/api/customer/item-requests', customerRequestsRouter);
+  app.use('/api/internal/customer-item-requests', internalCustomerRequestsRouter);
+  app.use('/api/storefront', storefrontRouter);
 
 
   // Unknown route handler

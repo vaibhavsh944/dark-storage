@@ -18,13 +18,16 @@ export const ROLE_PERMISSIONS: Record<Role, readonly string[]> = {
     'audit:view', 'audit:verify', 'audit:export',
     // Configuration, Users, Devices, Locks & Simulation
     'config:view', 'config:weights', 'config:thresholds',
-    'user:manage', 'device:manage', 'lock:release', 'tote:manage', 'sim:run'
+    'user:manage', 'device:manage', 'lock:release', 'tote:manage', 'sim:run',
+    // Customer Storefront & Demand Requests
+    'storefront:manage', 'customerrequest:view', 'customerrequest:review', 'customerrequest:link_supply'
   ],
   OPERATOR: [
     // Inbound Dock, Putaway, Replenishment, Relocation, Blind Count & Damage Flag
     'inbound:receive', 'putaway:execute', 'relocate:execute', 'count:execute',
     'adjust:request', 'damage:flag', 'exception:raise', 'floortask:claim',
-    'inventory:view', 'po:view', 'rtv:view', 'rtv:execute'
+    'inventory:view', 'po:view', 'rtv:view', 'rtv:execute',
+    'customerrequest:view'
   ],
   PICKER: [
     // Outbound Floor Runner (Blind to total inventory)
@@ -39,10 +42,11 @@ export const ROLE_PERMISSIONS: Record<Role, readonly string[]> = {
 };
 
 export function can(
-  user: { permissions?: readonly string[]; role?: Role } | null | undefined,
+  user: { permissions?: readonly string[]; role?: Role | string } | null | undefined,
   perm: string
 ): boolean {
   if (!user) return false;
-  const list = user.permissions ?? (user.role ? ROLE_PERMISSIONS[user.role] : []);
+  const role = user.role as Role | undefined;
+  const list = user.permissions ?? (role && ROLE_PERMISSIONS[role] ? ROLE_PERMISSIONS[role] : []);
   return list.includes(perm);
 }

@@ -2,7 +2,55 @@ import Database from 'better-sqlite3';
 import bcrypt from 'bcryptjs';
 import path from 'node:path';
 
-export function seedBase(db: Database.Database): void {
+export function seedDemoAccounts(db: Database.Database): void {
+  const defaultPassword = process.env.SEED_DEFAULT_PASSWORD || 'Warehouse#2026';
+  const passwordHash = bcrypt.hashSync(defaultPassword, 10);
+  const pinHash = bcrypt.hashSync('1111', 10);
+
+  const demoUsers = [
+    { username: 'manager1', display_name: 'Manager 1', role: 'MANAGER', badge_id: 'BDG-MGR-01', zones: '[]', shift: 'MORNING' },
+    { username: 'manager2', display_name: 'Manager 2', role: 'MANAGER', badge_id: 'BDG-MGR-02', zones: '[]', shift: 'EVENING' },
+    { username: 'operator1', display_name: 'Operator 1', role: 'OPERATOR', badge_id: 'BDG-OPR-01', zones: '[]', shift: 'MORNING' },
+    { username: 'operator2', display_name: 'Operator 2', role: 'OPERATOR', badge_id: 'BDG-OPR-02', zones: '[]', shift: 'EVENING' },
+    { username: 'picker1', display_name: 'Picker 1', role: 'PICKER', badge_id: 'BDG-PCK-01', zones: '["A","B"]', shift: 'MORNING' },
+    { username: 'picker2', display_name: 'Picker 2', role: 'PICKER', badge_id: 'BDG-PCK-02', zones: '["A","B","C"]', shift: 'EVENING' },
+    { username: 'picker3', display_name: 'Picker 3', role: 'PICKER', badge_id: 'BDG-PCK-03', zones: '[]', shift: 'NIGHT' },
+    { username: 'staff1', display_name: 'Staff 1', role: 'STAFF', badge_id: 'BDG-STF-01', zones: '[]', shift: 'MORNING' },
+    { username: 'staff2', display_name: 'Staff 2', role: 'STAFF', badge_id: 'BDG-STF-02', zones: '[]', shift: 'EVENING' }
+  ];
+
+  const cols = (db.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map(c => c.name);
+  const hasBadgeCol = cols.includes('badge_id');
+
+  if (hasBadgeCol) {
+    const insertOrUpdateUser = db.prepare(`
+      INSERT INTO users (username, display_name, password_hash, role, active, badge_id, pin_hash, zones, shift)
+      VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
+      ON CONFLICT(username) DO UPDATE SET
+        display_name = excluded.display_name,
+        password_hash = excluded.password_hash,
+        role = excluded.role,
+        badge_id = excluded.badge_id,
+        pin_hash = excluded.pin_hash,
+        zones = excluded.zones,
+        shift = excluded.shift
+    `);
+    for (const u of demoUsers) {
+      insertOrUpdateUser.run(u.username, u.display_name, passwordHash, u.role, u.badge_id, pinHash, u.zones, u.shift);
+    }
+  } else {
+    const insertUser = db.prepare(`
+      INSERT INTO users (username, display_name, password_hash, role, active)
+      VALUES (?, ?, ?, ?, 1)
+      ON CONFLICT(username) DO NOTHING
+    `);
+    for (const u of demoUsers) {
+      insertUser.run(u.username, u.display_name, passwordHash, u.role);
+    }
+  }
+}
+
+export function seedBase(db: Database.Database, options?: { includeDemoAccounts?: boolean }): void {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('Refusing to run seed in production environment.');
   }
@@ -13,17 +61,23 @@ export function seedBase(db: Database.Database): void {
 
   const tx = db.transaction(() => {
     // 1. Users
-    const users = [
-      { username: 'manager1', display_name: 'Manager 1', role: 'MANAGER', badge_id: 'BDG-MGR-01', zones: '[]', shift: 'MORNING' },
-      { username: 'manager2', display_name: 'Manager 2', role: 'MANAGER', badge_id: 'BDG-MGR-02', zones: '[]', shift: 'EVENING' },
-      { username: 'operator1', display_name: 'Operator 1', role: 'OPERATOR', badge_id: 'BDG-OPR-01', zones: '[]', shift: 'MORNING' },
-      { username: 'operator2', display_name: 'Operator 2', role: 'OPERATOR', badge_id: 'BDG-OPR-02', zones: '[]', shift: 'EVENING' },
-      { username: 'picker1', display_name: 'Picker 1', role: 'PICKER', badge_id: 'BDG-PCK-01', zones: '["A","B"]', shift: 'MORNING' },
+    const baseUsers = [
+      { username: 'manager1', display_name: 'Manager', role: 'MANAGER', badge_id: 'BDG-MGR-01', zones: '[]', shift: 'MORNING' },
+      { username: 'operator1', display_name: 'Operator', role: 'OPERATOR', badge_id: 'BDG-OPR-01', zones: '[]', shift: 'MORNING' },
+      { username: 'picker1', display_name: 'Picker', role: 'PICKER', badge_id: 'BDG-PCK-01', zones: '["A","B"]', shift: 'MORNING' },
       { username: 'picker2', display_name: 'Picker 2', role: 'PICKER', badge_id: 'BDG-PCK-02', zones: '["A","B","C"]', shift: 'EVENING' },
+      { username: 'staff1', display_name: 'Staff', role: 'STAFF', badge_id: 'BDG-STF-01', zones: '[]', shift: 'MORNING' }
+    ];
+
+    const extendedDemoUsers = [
+      { username: 'manager2', display_name: 'Manager 2', role: 'MANAGER', badge_id: 'BDG-MGR-02', zones: '[]', shift: 'EVENING' },
+      { username: 'operator2', display_name: 'Operator 2', role: 'OPERATOR', badge_id: 'BDG-OPR-02', zones: '[]', shift: 'EVENING' },
       { username: 'picker3', display_name: 'Picker 3', role: 'PICKER', badge_id: 'BDG-PCK-03', zones: '[]', shift: 'NIGHT' },
-      { username: 'staff1', display_name: 'Staff 1', role: 'STAFF', badge_id: 'BDG-STF-01', zones: '[]', shift: 'MORNING' },
       { username: 'staff2', display_name: 'Staff 2', role: 'STAFF', badge_id: 'BDG-STF-02', zones: '[]', shift: 'EVENING' }
     ];
+
+    const shouldIncludeDemo = options?.includeDemoAccounts ?? (process.env.SEED_ALL_ROLES === 'true');
+    const usersToSeed = shouldIncludeDemo ? [...baseUsers, ...extendedDemoUsers] : baseUsers;
 
     const cols = (db.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map(c => c.name);
     const hasBadgeCol = cols.includes('badge_id');
@@ -41,7 +95,7 @@ export function seedBase(db: Database.Database): void {
           zones = excluded.zones,
           shift = excluded.shift
       `);
-      for (const u of users) {
+      for (const u of usersToSeed) {
         insertOrUpdateUser.run(u.username, u.display_name, passwordHash, u.role, u.badge_id, pinHash, u.zones, u.shift);
       }
     } else {
@@ -50,7 +104,7 @@ export function seedBase(db: Database.Database): void {
         VALUES (?, ?, ?, ?, 1)
         ON CONFLICT(username) DO NOTHING
       `);
-      for (const u of users) {
+      for (const u of usersToSeed) {
         insertUser.run(u.username, u.display_name, passwordHash, u.role);
       }
     }
@@ -232,8 +286,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve('scripts/s
   db.pragma('foreign_keys = ON');
   db.pragma('busy_timeout = 5000');
 
-  console.log(`Seeding base data into ${warehouseDbPath}...`);
-  seedBase(db);
+  console.log(`Seeding base and demo accounts into ${warehouseDbPath}...`);
+  seedBase(db, { includeDemoAccounts: true });
   db.close();
   console.log('Base seed completed successfully.');
 }

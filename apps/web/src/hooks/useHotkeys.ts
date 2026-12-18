@@ -75,10 +75,10 @@ export function handleHotkeyDown(e: KeyboardEvent, options: UseHotkeysOptions): 
     return true;
   }
 
-  // 6. Alt + P -> /picking (Permission-aware: canPick only)
+  // 6. Alt + P -> /picking (Permission-aware)
   if (e.code === 'KeyP') {
     e.preventDefault();
-    const canPick = options.canPick ?? (options.userRole ? ['MANAGER', 'PICKER'].includes(options.userRole) : false);
+    const canPick = options.canPick ?? (options.userRole === 'PICKER' || options.userRole === 'MANAGER');
     if (canPick) {
       options.onNavigate('/picking');
     } else {
@@ -103,5 +103,5 @@ export function useHotkeys(options: UseHotkeysOptions): void {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [options.userRole, options.onNavigate, options.onShowToast, options.onToggleHelp]);
+  }, [options.userRole, options.canPick, options.onNavigate, options.onShowToast, options.onToggleHelp]);
 }

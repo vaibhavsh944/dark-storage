@@ -14,6 +14,7 @@ import { toPickerMissionDTO } from '../dto/floorDtos.js';
 import { appendAudit, appendOrderEvent } from '../audit/appendAudit.js';
 import { postLedger } from '../ledger/postLedger.js';
 import { emit } from './outbox.js';
+import { createQueuedMission } from './missionsRepo.js';
 
 export interface ClaimActor {
   id: number | string;
@@ -40,7 +41,8 @@ export function claimNextMission(db: Database.Database, actor: ClaimActor): Pick
     `).get(actorId) as { id: number; ref: string } | undefined;
 
     if (activeMission) {
-      throw new AppError('ACTIVE_MISSION_EXISTS', 409, 'You already have an active mission');
+      // Seamlessly return existing active mission so picker can resume work
+      return toPickerMissionDTO(db, activeMission);
     }
 
     // 2. Determine caller's allowed zones
@@ -56,8 +58,8 @@ export function claimNextMission(db: Database.Database, actor: ClaimActor): Pick
       }
     }
 
-    // 3. Find candidate missions with status = 'CREATED'
-    const candidates = db.prepare(`
+    // 3. Find candidate missions with status = 'CREATED' (or queue next from RESERVED orders)
+    let candidates = db.prepare(`
       SELECT
         m.id,
         m.ref,
@@ -89,7 +91,43 @@ export function claimNextMission(db: Database.Database, actor: ClaimActor): Pick
     }>;
 
     if (candidates.length === 0) {
-      throw new AppError('NO_MISSION_AVAILABLE', 404, 'No missions waiting in queue');
+      // Find orders in RESERVED ready to be picked
+      const reservedOrders = db.prepare(`
+        SELECT ref FROM orders
+        WHERE status = 'RESERVED'
+        ORDER BY priority = 'URGENT' DESC, priority = 'HIGH' DESC, id ASC
+      `).all() as Array<{ ref: string }>;
+
+      for (const ro of reservedOrders) {
+        try {
+          createQueuedMission(db, ro.ref, actor as any);
+        } catch {
+          // ignore if order cannot be planned
+        }
+      }
+
+      candidates = db.prepare(`
+        SELECT
+          m.id,
+          m.ref,
+          m.order_id,
+          m.status,
+          m.priority,
+          m.sla_due_at,
+          m.version,
+          m.tote_code,
+          o.ref AS order_ref,
+          o.status AS order_status,
+          COALESCE(o.requested_by, o.customer_ref) AS order_creator
+        FROM missions m
+        JOIN orders o ON o.id = m.order_id
+        WHERE m.status = 'CREATED'
+        ORDER BY m.priority ASC, m.sla_due_at ASC, m.id ASC
+      `).all() as typeof candidates;
+    }
+
+    if (candidates.length === 0) {
+      throw new AppError('NO_MISSION_AVAILABLE', 404, 'No orders currently awaiting picking in warehouse queue');
     }
 
     let selectedMission: typeof candidates[0] | null = null;
@@ -133,7 +171,7 @@ export function claimNextMission(db: Database.Database, actor: ClaimActor): Pick
     transition('MISSION', 'CREATED', 'claim');
     transition('ORDER', selectedMission.order_status, 'assign');
 
-    const leaseSec = getConfig<number>(db, 'lease.mission_seconds') || 300;
+    const leaseSec = getConfig<number>(db, 'lease.mission_seconds') || 3600;
     const now = new Date();
     const nowIso = now.toISOString();
     const leaseExpiresAt = new Date(now.getTime() + leaseSec * 1000).toISOString();
@@ -155,12 +193,22 @@ export function claimNextMission(db: Database.Database, actor: ClaimActor): Pick
     }
 
     // 6. Update order status
-    db.prepare(`
-      UPDATE orders
-      SET status = 'ASSIGNED',
-          updated_at = ?
-      WHERE id = ?
-    `).run(nowIso, selectedMission.order_id);
+    if (selectedMission.order_status !== 'PICKING') {
+      db.prepare(`
+        UPDATE orders
+        SET status = 'ASSIGNED',
+            assigned_picker = ?,
+            updated_at = ?
+        WHERE id = ?
+      `).run(actorId, nowIso, selectedMission.order_id);
+    } else {
+      db.prepare(`
+        UPDATE orders
+        SET assigned_picker = ?,
+            updated_at = ?
+        WHERE id = ?
+      `).run(actorId, nowIso, selectedMission.order_id);
+    }
 
     // 7. Audit & Order Events
     appendOrderEvent(db, {

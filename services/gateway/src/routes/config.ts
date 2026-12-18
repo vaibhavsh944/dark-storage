@@ -21,9 +21,22 @@ configRouter.get('/', requirePerm('config:view'), async (req: Request, res: Resp
   }
 });
 
+configRouter.get('/:key', requirePerm('config:view'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const key = req.params.key;
+    const result = await callEngine3({
+      method: 'GET',
+      path: `/internal/v1/config/${encodeURIComponent(key)}`,
+      requestId: req.requestId
+    });
+    res.status(result.status).json(result.data);
+  } catch (err) {
+    next(err);
+  }
+});
+
 configRouter.put('/:key', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    // Check config key group from Engine 3
     const key = req.params.key;
     const allConfigRes = await callEngine3<Record<string, any>>({
       method: 'GET',

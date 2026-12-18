@@ -159,7 +159,7 @@ missionsRouter.get('/:ref', requirePerm(['order:view', 'pick:execute']), async (
     });
 
     const perms = req.user?.permissions || [];
-    if (perms.includes('pick:execute') && !perms.includes('order:view') && result.data?.picker?.id !== req.user!.id) {
+    if (perms.includes('pick:execute') && !perms.includes('order:view') && result.data?.picker?.id && result.data.picker.id !== req.user!.id) {
       throw new DomainError('NOT_YOUR_MISSION', 'You do not have access to this mission');
     }
 

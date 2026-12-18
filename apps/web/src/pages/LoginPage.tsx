@@ -8,14 +8,18 @@ import { getRoleWorkspace } from '../components/RequirePerm.js';
 export const LoginPage: React.FC = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { login } = useAuthStore();
   const navigate = useNavigate();
+  const isDemo = import.meta.env.VITE_DEMO_MODE === 'true' || import.meta.env.DEV;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username || !password) {
+    const cleanUsername = username.trim();
+    const cleanPassword = password.trim();
+    if (!cleanUsername || !cleanPassword) {
       setError('Username and password are required');
       return;
     }
@@ -26,9 +30,9 @@ export const LoginPage: React.FC = () => {
     try {
       const resp = await apiFetch<AuthResponse>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ username, password })
+        body: JSON.stringify({ username: cleanUsername, password: cleanPassword })
       });
-      login(resp.token, resp.user, resp.permissions);
+      login(resp.token, resp.user);
       navigate(getRoleWorkspace(resp.user.role));
     } catch (err) {
       if (err instanceof ApiError) {
@@ -46,29 +50,21 @@ export const LoginPage: React.FC = () => {
   };
 
   const handleQuickLogin = async (user: string) => {
-    setUsername(user);
     setLoading(true);
     setError(null);
 
     try {
-      const isDemo = import.meta.env.VITE_DEMO_MODE === 'true';
-      const endpoint = isDemo ? '/api/auth/dev-switch' : '/api/auth/login';
-      const body = isDemo ? JSON.stringify({ username: user }) : JSON.stringify({ username: user, password: '' });
-      const resp = await apiFetch<AuthResponse>(endpoint, {
+      const resp = await apiFetch<AuthResponse>('/api/auth/dev-switch', {
         method: 'POST',
-        body
+        body: JSON.stringify({ username: user })
       });
-      login(resp.token, resp.user, resp.permissions);
+      login(resp.token, resp.user);
       navigate(getRoleWorkspace(resp.user.role));
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.code === 'UNAUTHENTICATED') {
-          setError('Wrong username or password');
-        } else {
-          setError(err.message);
-        }
+        setError(err.message);
       } else {
-        setError('Login failed. Please check connection.');
+        setError('Quick login failed.');
       }
     } finally {
       setLoading(false);
@@ -86,60 +82,64 @@ export const LoginPage: React.FC = () => {
           <p className="m3-subtitle" style={{ fontSize: '0.88rem' }}>Warehouse Operations & Inventory Control</p>
         </div>
 
-        {/* 4 Quick Role Login Buttons */}
-        <div style={{ marginBottom: '20px' }}>
-          <p style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', textAlign: 'center', marginBottom: '10px', fontWeight: 700 }}>
-            Quick 1-Click Role Login
-          </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ padding: '9px 12px', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-              onClick={() => handleQuickLogin('manager1')}
-              disabled={loading}
-              data-testid="role-login-manager"
-            >
-              <span>👔</span> Manager
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ padding: '9px 12px', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-              onClick={() => handleQuickLogin('operator1')}
-              disabled={loading}
-              data-testid="role-login-operator"
-            >
-              <span>⚙️</span> Operator
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ padding: '9px 12px', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-              onClick={() => handleQuickLogin('picker1')}
-              disabled={loading}
-              data-testid="role-login-picker"
-            >
-              <span>📦</span> Picker
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ padding: '9px 12px', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-              onClick={() => handleQuickLogin('staff1')}
-              disabled={loading}
-              data-testid="role-login-staff"
-            >
-              <span>📋</span> Staff
-            </button>
-          </div>
-        </div>
+        {/* 4 Quick Role Login Buttons (Demo Mode Only) */}
+        {isDemo && (
+          <>
+            <div style={{ marginBottom: '20px' }}>
+              <p style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', textAlign: 'center', marginBottom: '10px', fontWeight: 700 }}>
+                Quick 1-Click Role Login
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ padding: '9px 12px', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                  onClick={() => handleQuickLogin('manager1')}
+                  disabled={loading}
+                  data-testid="role-login-manager"
+                >
+                  <span>👔</span> Manager
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ padding: '9px 12px', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                  onClick={() => handleQuickLogin('operator1')}
+                  disabled={loading}
+                  data-testid="role-login-operator"
+                >
+                  <span>⚙️</span> Operator
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ padding: '9px 12px', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                  onClick={() => handleQuickLogin('picker1')}
+                  disabled={loading}
+                  data-testid="role-login-picker"
+                >
+                  <span>📦</span> Picker
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ padding: '9px 12px', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                  onClick={() => handleQuickLogin('staff1')}
+                  disabled={loading}
+                  data-testid="role-login-staff"
+                >
+                  <span>📋</span> Staff
+                </button>
+              </div>
+            </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '16px 0 20px' }}>
-          <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--border-color)' }} />
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>or sign in manually</span>
-          <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--border-color)' }} />
-        </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', margin: '16px 0 20px' }}>
+              <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--border-color)' }} />
+              <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>or sign in manually</span>
+              <div style={{ flex: 1, height: '1px', backgroundColor: 'var(--border-color)' }} />
+            </div>
+          </>
+        )}
 
         {error && (
           <div
@@ -165,11 +165,20 @@ export const LoginPage: React.FC = () => {
             />
           </div>
           <div className="form-group">
-            <label className="form-label" htmlFor="password">Password</label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <label className="form-label" htmlFor="password">Password</label>
+              <button
+                type="button"
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted, #71717a)', fontSize: '11px', cursor: 'pointer', padding: 0 }}
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
             <input
               id="password"
               data-testid="login-password"
-              type="password"
+              type={showPassword ? 'text' : 'password'}
               className="input-field"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -186,6 +195,22 @@ export const LoginPage: React.FC = () => {
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
+
+        <div style={{ marginTop: '20px', padding: '12px', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '8px', border: '1px solid var(--border-color)', fontSize: '12px' }}>
+          <div style={{ fontWeight: 600, marginBottom: '4px', color: 'var(--text-primary)' }}>🔑 Default Credentials</div>
+          <div style={{ color: 'var(--text-secondary)' }}>Users: <code>manager1</code>, <code>operator1</code>, <code>picker1</code>, <code>staff1</code></div>
+          <div style={{ color: 'var(--text-secondary)' }}>Password: <code>Warehouse#2026</code></div>
+          <button
+            type="button"
+            style={{ marginTop: '6px', background: 'none', border: 'none', color: '#3b82f6', cursor: 'pointer', fontSize: '11px', padding: 0, textDecoration: 'underline' }}
+            onClick={() => {
+              setUsername('manager1');
+              setPassword('Warehouse#2026');
+            }}
+          >
+            Fill Manager (manager1)
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -164,8 +164,15 @@ export function useRealtime(): void {
         rafIdRef.current = null;
       }
       if (wsRef.current) {
-        wsRef.current.close();
+        const ws = wsRef.current;
         wsRef.current = null;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.close();
+        } else if (ws.readyState === WebSocket.CONNECTING) {
+          ws.onopen = () => {
+            try { ws.close(); } catch {}
+          };
+        }
       }
     };
   }, [token, queryClient, setConnected, updateSeq]);

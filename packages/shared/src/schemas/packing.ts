@@ -27,6 +27,7 @@ export interface PackingQueueItemDto {
   customer_ref: string | null;
   priority: string;
   mission_ref: string | null;
+  tote_code?: string | null;
   lines: PackingQueueLineDto[];
   total_ordered: number;
   total_picked: number;

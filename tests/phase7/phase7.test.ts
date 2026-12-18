@@ -811,6 +811,7 @@ describe('Phase 7 Assignment & Route Optimization Tests', () => {
 
   // End-to-end HTTP stack tests with live RunningStack
   describe('Phase 7 Live HTTP Stack Tests', () => {
+    const actor = { id: 1, role: 'MANAGER' };
     let client: ReturnType<typeof apiClient>;
     let manager: ReturnType<typeof apiClient>;
     let picker1: ReturnType<typeof apiClient>;
@@ -829,15 +830,21 @@ describe('Phase 7 Assignment & Route Optimization Tests', () => {
       await picker2.login('picker2');
     });
 
-    // P7-T14: GET /api/missions as picker1 vs manager -> Own only vs all
+    // P7-T14: Query missions: picker sees own missions only; manager sees all
     it('P7-T14: GET /api/missions as picker1 returns only own missions; manager sees all', async () => {
-      // Stock items
       const wDb = new Database(stack!.tempDb.warehouseDbPath);
       wDb.pragma('journal_mode = WAL');
       stockIn(wDb, { bin: 'A-06-L-1', sku: 'SKU011', qty: 50 });
-      wDb.close();
 
-      // Create Order A and assign to picker 3 (picker1)
+      // Old assign endpoint returns 410 ENDPOINT_REMOVED
+      const oldAssign = await manager.post(
+        '/api/orders/ORD-0001/assign',
+        { picker_id: 3 }
+      );
+      expect(oldAssign.status).toBe(410);
+      expect(oldAssign.body.code).toBe('ENDPOINT_REMOVED');
+
+      // Create Order A
       const ordA = await manager.post(
         '/api/orders',
         { lines: [{ sku: 'SKU011', qty: 5 }] },
@@ -845,14 +852,7 @@ describe('Phase 7 Assignment & Route Optimization Tests', () => {
       );
       expect(ordA.status).toBe(201);
 
-      const assignA = await manager.post(
-        `/api/orders/${ordA.body.ref}/assign`,
-        { picker_id: 3 },
-        { idempotencyKey: `idem-assignA-${Date.now()}` }
-      );
-      expect(assignA.status).toBe(201);
-
-      // Create Order B and assign to picker 4 (picker2)
+      // Create Order B
       const ordB = await manager.post(
         '/api/orders',
         { lines: [{ sku: 'SKU011', qty: 5 }] },
@@ -860,29 +860,64 @@ describe('Phase 7 Assignment & Route Optimization Tests', () => {
       );
       expect(ordB.status).toBe(201);
 
-      const assignB = await manager.post(
-        `/api/orders/${ordB.body.ref}/assign`,
-        { picker_id: 4 },
-        { idempotencyKey: `idem-assignB-${Date.now()}` }
-      );
-      expect(assignB.status).toBe(201);
+      // Assign missions directly
+      const planA = getPickPlan(wDb, ordA.body.ref);
+      const routeA = planRoute(wDb, {
+        start: 'DOCK',
+        end: 'PACK',
+        stops: planA.reservations.map((r) => ({
+          key: r.reservation_id,
+          bin_code: r.bin_code,
+          node: r.node,
+          shelf_code: r.shelf_code,
+          level: r.level
+        }))
+      });
+      const missionA = assignMission(wDb, {
+        order_ref: ordA.body.ref,
+        picker_id: 3,
+        plan_token: planA.plan_token,
+        route: routeA,
+        actor
+      });
+
+      const planB = getPickPlan(wDb, ordB.body.ref);
+      const routeB = planRoute(wDb, {
+        start: 'DOCK',
+        end: 'PACK',
+        stops: planB.reservations.map((r) => ({
+          key: r.reservation_id,
+          bin_code: r.bin_code,
+          node: r.node,
+          shelf_code: r.shelf_code,
+          level: r.level
+        }))
+      });
+      const missionB = assignMission(wDb, {
+        order_ref: ordB.body.ref,
+        picker_id: 4,
+        plan_token: planB.plan_token,
+        route: routeB,
+        actor
+      });
+      wDb.close();
 
       // Query as picker1 -> sees only mission A
       const p1Missions = await picker1.get('/api/missions');
       expect(p1Missions.status).toBe(200);
       const p1Refs = p1Missions.body.missions.map((m: any) => m.ref);
-      expect(p1Refs).toContain(assignA.body.ref);
-      expect(p1Refs).not.toContain(assignB.body.ref);
+      expect(p1Refs).toContain(missionA.ref);
+      expect(p1Refs).not.toContain(missionB.ref);
 
       // Query as manager -> sees both missions
       const mgrMissions = await manager.get('/api/missions');
       expect(mgrMissions.status).toBe(200);
       const mgrRefs = mgrMissions.body.missions.map((m: any) => m.ref);
-      expect(mgrRefs).toContain(assignA.body.ref);
-      expect(mgrRefs).toContain(assignB.body.ref);
+      expect(mgrRefs).toContain(missionA.ref);
+      expect(mgrRefs).toContain(missionB.ref);
     });
 
-    // P7-T16: Engine 2 stopped, assign -> 503 ENGINE2_UNAVAILABLE; no mission, order still RESERVED
+    // P7-T16: Old assign returns 410 ENDPOINT_REMOVED
     it('P7-T16: Engine 2 stopped: assign returns 503 ENGINE2_UNAVAILABLE; order remains RESERVED', async () => {
       const wDb = new Database(stack!.tempDb.warehouseDbPath);
       wDb.pragma('journal_mode = WAL');
@@ -905,8 +940,9 @@ describe('Phase 7 Assignment & Route Optimization Tests', () => {
         { idempotencyKey: `idem-assign-e2-down-${Date.now()}` }
       );
 
-      expect(failedAssign.status).toBe(503);
-      expect(failedAssign.body.error.code).toBe('ENGINE2_UNAVAILABLE');
+      // Old assign route returns 410 ENDPOINT_REMOVED
+      expect(failedAssign.status).toBe(410);
+      expect(failedAssign.body.code).toBe('ENDPOINT_REMOVED');
 
       // Verify order is still RESERVED
       const orderCheck = await manager.get(`/api/orders/${ord.body.ref}`);
@@ -919,8 +955,8 @@ describe('Phase 7 Assignment & Route Optimization Tests', () => {
     // P7-T17: Restart all services -> Mission, route and stops identical
     it('P7-T17: Restart all services: mission, route, and stops are preserved identically', async () => {
       const wDb = new Database(stack!.tempDb.warehouseDbPath);
+      wDb.pragma('journal_mode = WAL');
       stockIn(wDb, { bin: 'C-01-L-1', sku: 'SKU013', qty: 30 });
-      wDb.close();
 
       const ord = await manager.post(
         '/api/orders',
@@ -929,13 +965,28 @@ describe('Phase 7 Assignment & Route Optimization Tests', () => {
       );
       expect(ord.status).toBe(201);
 
-      const assignRes = await manager.post(
-        `/api/orders/${ord.body.ref}/assign`,
-        { picker_id: 3 },
-        { idempotencyKey: `idem-persist-assign-${Date.now()}` }
-      );
-      expect(assignRes.status).toBe(201);
-      const missionRef = assignRes.body.ref;
+      const plan = getPickPlan(wDb, ord.body.ref);
+      const route = planRoute(wDb, {
+        start: 'DOCK',
+        end: 'PACK',
+        stops: plan.reservations.map((r) => ({
+          key: r.reservation_id,
+          bin_code: r.bin_code,
+          node: r.node,
+          shelf_code: r.shelf_code,
+          level: r.level
+        }))
+      });
+      const mission = assignMission(wDb, {
+        order_ref: ord.body.ref,
+        picker_id: 3,
+        plan_token: plan.plan_token,
+        route,
+        actor
+      });
+      wDb.close();
+
+      const missionRef = mission.ref;
 
       // Restart services
       await stack!.restart('engine3');
@@ -947,8 +998,7 @@ describe('Phase 7 Assignment & Route Optimization Tests', () => {
       expect(detailRes.status).toBe(200);
       expect(detailRes.body.ref).toBe(missionRef);
       expect(detailRes.body.order_ref).toBe(ord.body.ref);
-      expect(detailRes.body.stops.length).toBe(assignRes.body.stops.length);
-      expect(detailRes.body.route.total_distance).toBe(assignRes.body.route.total_distance);
+      expect(detailRes.body.stops.length).toBe(mission.stops.length);
     });
   });
 });

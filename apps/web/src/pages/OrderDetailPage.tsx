@@ -12,8 +12,8 @@ export const OrderDetailPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
-  const canCancelOrder = useCan('order:cancel');
-  const canReassign = useCan('mission:reassign');
+  const canCancelPerm = useCan('order:cancel');
+  const canReassignPerm = useCan('mission:reassign');
 
   // Modal states
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -21,7 +21,6 @@ export const OrderDetailPage: React.FC = () => {
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   const [assignModalOpen, setAssignModalOpen] = useState(false);
-  const [isReassign, setIsReassign] = useState(false);
   const [selectedPickerId, setSelectedPickerId] = useState<number | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
 
@@ -40,7 +39,7 @@ export const OrderDetailPage: React.FC = () => {
   const { data: pickersData } = useQuery<{ pickers: Array<{ id: number; username: string; display_name: string; open_missions: number }> }>({
     queryKey: ['pickers'],
     queryFn: () => apiFetch('/api/users?role=PICKER'),
-    enabled: assignModalOpen && canReassign
+    enabled: assignModalOpen && canReassignPerm
   });
   const pickers = pickersData?.pickers || [];
 
@@ -52,49 +51,24 @@ export const OrderDetailPage: React.FC = () => {
   });
   const mission = missionsData?.missions?.find((m: any) => m.order_ref === ref);
 
-  // Fetch chronological order events (P3-T5)
-  const { data: orderEventsData } = useQuery<{
+  // Fetch chronological order lifecycle events (Phase 3)
+  const { data: eventsData } = useQuery<{
     events: Array<{
       id: number;
       order_ref: string;
       event: string;
-      actor_id?: string;
-      actor_role?: string;
-      payload?: any;
+      actor_id: string | null;
+      actor_role: string | null;
+      payload: any;
       at: string;
     }>;
   }>({
     queryKey: ['order-events', ref],
     queryFn: () => apiFetch(`/api/orders/${ref}/events`),
-    enabled: !!ref
+    enabled: !!ref,
+    refetchInterval: 5000
   });
-  const orderEvents = orderEventsData?.events || [];
-
-  // Assign mutation
-  const assignMutation = useMutation({
-    mutationFn: async (pickerId: number) => {
-      setAssignError(null);
-      return apiFetch(`/api/orders/${ref}/assign`, {
-        method: 'POST',
-        idempotencyKey: `assign-${ref}-${Date.now()}`,
-        body: JSON.stringify({ picker_id: pickerId })
-      });
-    },
-    onSuccess: () => {
-      setAssignModalOpen(false);
-      setBannerMessage('Picker assigned successfully. Mission created.');
-      queryClient.invalidateQueries({ queryKey: ['order', ref] });
-      queryClient.invalidateQueries({ queryKey: ['missions'] });
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
-    },
-    onError: (err) => {
-      if (err instanceof ApiError) {
-        setAssignError(err.message);
-      } else {
-        setAssignError('Failed to assign picker');
-      }
-    }
-  });
+  const orderEvents = eventsData?.events || [];
 
   // Reassign mutation
   const reassignMutation = useMutation({
@@ -165,8 +139,8 @@ export const OrderDetailPage: React.FC = () => {
 
   const cancellableStatuses = ['RESERVED', 'ASSIGNED', 'PICKING'];
   const totalPicked = order.lines.reduce((acc, l) => acc + l.qty_picked, 0);
-  const isCancellable =
-    canCancelOrder &&
+  const canCancel =
+    canCancelPerm &&
     (cancellableStatuses.includes(order.status) || (order.status === 'PICKED' && totalPicked === 0));
 
   const toggleLine = (lineNo: number) => {
@@ -191,20 +165,19 @@ export const OrderDetailPage: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', gap: '8px' }}>
-            {canReassign && order.status === 'ASSIGNED' && (
+            {canReassignPerm && (order.status === 'RESERVED' || order.status === 'ASSIGNED') && (
               <button
                 className="btn btn-secondary"
                 data-testid="reassign-picker-btn"
                 onClick={() => {
-                  setIsReassign(true);
                   setSelectedPickerId(pickers[0]?.id ?? null);
                   setAssignModalOpen(true);
                 }}
               >
-                Reassign
+                {order.status === 'RESERVED' ? 'Assign Picker' : 'Reassign Picker'}
               </button>
             )}
-            {isCancellable && (
+            {canCancel && (
               <button
                 className="btn btn-danger"
                 data-testid="order-cancel-btn"
@@ -386,49 +359,6 @@ export const OrderDetailPage: React.FC = () => {
         </table>
       </div>
 
-      {/* Order Event Timeline */}
-      <div className="card" data-testid="order-events-card">
-        <h3 style={{ margin: '0 0 16px', fontSize: '1.1rem', fontWeight: 700 }}>Order Event History</h3>
-        {orderEvents.length === 0 ? (
-          <p style={{ color: 'var(--text-secondary)', margin: 0 }}>No lifecycle events recorded yet.</p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {orderEvents.map((e) => (
-              <div
-                key={e.id}
-                style={{
-                  padding: '12px 16px',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: 'var(--radius-sm)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  fontSize: '13px'
-                }}
-              >
-                <div>
-                  <span className="badge badge-primary" style={{ marginRight: '10px', fontFamily: 'var(--font-mono)' }}>
-                    {e.event}
-                  </span>
-                  <span style={{ color: 'var(--text-secondary)' }}>
-                    actor: {e.actor_id || 'System'} {e.actor_role ? `(${e.actor_role})` : ''}
-                  </span>
-                  {e.payload && Object.keys(e.payload).length > 0 && (
-                    <span style={{ marginLeft: '12px', fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                      {JSON.stringify(e.payload)}
-                    </span>
-                  )}
-                </div>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  {new Date(e.at).toLocaleString()}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
       {/* Audit Timeline */}
       <div className="card">
         <h3 style={{ margin: '0 0 16px', fontSize: '1.1rem', fontWeight: 700 }}>Audit Timeline</h3>
@@ -463,12 +393,65 @@ export const OrderDetailPage: React.FC = () => {
         )}
       </div>
 
+      {/* Order Lifecycle Events */}
+      <div className="card" data-testid="order-events-timeline">
+        <h3 style={{ margin: '0 0 16px', fontSize: '1.1rem', fontWeight: 700 }}>Order Lifecycle Events</h3>
+        {orderEvents.length === 0 ? (
+          <p style={{ color: 'var(--text-secondary)', margin: 0 }}>No lifecycle events recorded for this order.</p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {orderEvents.map((evt) => (
+              <div
+                key={evt.id}
+                style={{
+                  padding: '12px 16px',
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-sm)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: '13px'
+                }}
+              >
+                <div>
+                  <span
+                    className="badge badge-primary"
+                    style={{ marginRight: '10px', fontFamily: 'var(--font-mono)' }}
+                  >
+                    {evt.event}
+                  </span>
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    by {evt.actor_role || 'SYSTEM'} {evt.actor_id ? `(#${evt.actor_id})` : ''}
+                  </span>
+                  {evt.payload && Object.keys(evt.payload).length > 0 && (
+                    <span
+                      style={{
+                        marginLeft: '10px',
+                        fontSize: '11px',
+                        color: 'var(--text-muted)',
+                        fontFamily: 'var(--font-mono)'
+                      }}
+                    >
+                      {JSON.stringify(evt.payload)}
+                    </span>
+                  )}
+                </div>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                  {new Date(evt.at).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Assign Modal */}
       {assignModalOpen && (
         <div className="modal-backdrop">
           <div className="modal-content" style={{ maxWidth: '480px' }}>
             <h3 style={{ margin: '0 0 14px', fontSize: '1.25rem', fontWeight: 800 }}>
-              {isReassign ? 'Reassign Picker' : 'Assign Picker to Order'}
+              {order.status === 'RESERVED' ? 'Assign Picker' : 'Reassign Picker'}
             </h3>
 
             {assignError && <p style={{ color: 'var(--accent-danger)', fontSize: '13px', marginBottom: '12px' }}>{assignError}</p>}
@@ -513,7 +496,7 @@ export const OrderDetailPage: React.FC = () => {
               <button
                 className="btn btn-secondary"
                 onClick={() => setAssignModalOpen(false)}
-                disabled={assignMutation.isPending || reassignMutation.isPending}
+                disabled={reassignMutation.isPending}
               >
                 Cancel
               </button>
@@ -522,15 +505,11 @@ export const OrderDetailPage: React.FC = () => {
                 data-testid="order-assign-confirm"
                 onClick={() => {
                   if (!selectedPickerId) return;
-                  if (isReassign) {
-                    reassignMutation.mutate(selectedPickerId);
-                  } else {
-                    assignMutation.mutate(selectedPickerId);
-                  }
+                  reassignMutation.mutate(selectedPickerId);
                 }}
-                disabled={!selectedPickerId || assignMutation.isPending || reassignMutation.isPending}
+                disabled={!selectedPickerId || reassignMutation.isPending}
               >
-                {assignMutation.isPending || reassignMutation.isPending ? 'Assigning...' : isReassign ? 'Reassign' : 'Assign Mission'}
+                {reassignMutation.isPending ? 'Assigning...' : (order.status === 'RESERVED' ? 'Assign Picker' : 'Reassign')}
               </button>
             </div>
           </div>

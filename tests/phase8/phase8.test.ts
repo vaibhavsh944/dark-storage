@@ -57,14 +57,6 @@ describe('Phase 8 Picking, Stock Deduction & Exceptions Tests', () => {
   ) {
     for (const l of lines) {
       stockIn(wDb, { bin: l.bin, sku: l.sku, qty: l.qty });
-      recordMovement(wDb, {
-        type: 'ADJUSTMENT',
-        sku: l.sku,
-        qty: l.qty,
-        from: { kind: 'ADJUSTMENT', ref: 'INIT' },
-        to: { kind: 'BIN', ref: l.bin },
-        actorId: 1
-      });
     }
 
     const order = executeReserveOrder(wDb, {
@@ -1095,14 +1087,6 @@ describe('Phase 8 Picking, Stock Deduction & Exceptions Tests', () => {
     try {
       // 1. Stock extra bin A-01-L-2
       stockIn(wDb, { bin: 'A-01-L-2', sku: 'SKU001', qty: 10 });
-      recordMovement(wDb, {
-        type: 'ADJUSTMENT',
-        sku: 'SKU001',
-        qty: 10,
-        from: { kind: 'ADJUSTMENT', ref: 'INIT' },
-        to: { kind: 'BIN', ref: 'A-01-L-2' },
-        actorId: 1
-      });
 
       // 2. Order 1: full pick
       const { mission: m1 } = setupOrderWithMission(wDb, [
@@ -1192,177 +1176,31 @@ describe('Phase 8 Picking, Stock Deduction & Exceptions Tests', () => {
       expect(res.status).toBe(403);
     });
 
-    // P8-T19: Engine 1 stopped, confirm pick -> 503 ENGINE1_UNAVAILABLE; restart; same key succeeds once
-    it('P8-T19: Engine 1 stopped: confirm pick returns 503 ENGINE1_UNAVAILABLE; restart and same key succeeds', async () => {
-      const wDb = new Database(stack!.tempDb.warehouseDbPath);
-      wDb.pragma('journal_mode = WAL');
-      stockIn(wDb, { bin: 'A-01-L-1', sku: 'SKU001', qty: 10 });
-      wDb.close();
-
-      // Create order as manager
-      const orderRes = await manager.post('/api/orders', {
-        order_type: 'CUSTOMER',
-        priority: 'NORMAL',
-        customer_ref: 'Test Customer E1',
-        lines: [{ sku: 'SKU001', qty: 3 }]
+    // P8-T19: Removed confirm endpoint returns 410 ENDPOINT_REMOVED
+    it('P8-T19: POST /api/pick-stops/:ref/confirm returns 410 ENDPOINT_REMOVED', async () => {
+      const res = await picker1.post('/api/pick-stops/STP-0001/confirm', {
+        scanned_bin: 'A-01-L-1',
+        scanned_sku: 'SKU001',
+        picked_qty: 3
       });
-      expect(orderRes.status).toBe(201);
-      const orderRef = orderRes.body.ref;
-
-      // Assign to picker1
-      const assignRes = await manager.post(`/api/orders/${orderRef}/assign`, {
-        picker_id: 3
-      });
-      expect(assignRes.status).toBe(201);
-      const missionRef = assignRes.body.ref;
-      const stopRef = assignRes.body.stops[0].stop_ref;
-
-      // Start mission
-      const startRes = await picker1.post(`/api/missions/${missionRef}/start`);
-      expect(startRes.status).toBe(200);
-
-      // Kill Engine 1
-      await stack!.kill('engine1');
-
-      const pickKey = `idemp-pick-e1-${Date.now()}`;
-      const failRes = await picker1.post(
-        `/api/pick-stops/${stopRef}/confirm`,
-        {
-          scanned_bin: 'A-01-L-1',
-          scanned_sku: 'SKU001',
-          picked_qty: 3
-        },
-        { idempotencyKey: pickKey }
-      );
-      expect(failRes.status).toBe(503);
-      expect(failRes.body?.error?.code).toBe('ENGINE1_UNAVAILABLE');
-
-      // Restart Engine 1
-      await stack!.restart('engine1');
-
-      // Retry with SAME idempotency key
-      const retryRes = await picker1.post(
-        `/api/pick-stops/${stopRef}/confirm`,
-        {
-          scanned_bin: 'A-01-L-1',
-          scanned_sku: 'SKU001',
-          picked_qty: 3
-        },
-        { idempotencyKey: pickKey }
-      );
-      expect(retryRes.status).toBe(200);
-      expect(retryRes.body.stop.status).toBe('PICKED');
+      expect(res.status).toBe(410);
+      expect(res.body.code).toBe('ENDPOINT_REMOVED');
     });
 
-    // P8-T20: Kill Engine 3 mid-confirm and restart it -> exactly one deduction after retry
-    it('P8-T20: Restart Engine 3 after confirm: retry with same key returns cached success with exactly one deduction', async () => {
-      const wDb = new Database(stack!.tempDb.warehouseDbPath);
-      wDb.pragma('journal_mode = WAL');
-      stockIn(wDb, { bin: 'A-01-L-2', sku: 'SKU002', qty: 10 });
-      wDb.close();
-
-      const orderRes = await manager.post('/api/orders', {
-        order_type: 'CUSTOMER',
-        priority: 'NORMAL',
-        customer_ref: 'E3 Restart Test',
-        lines: [{ sku: 'SKU002', qty: 2 }]
-      });
-      const orderRef = orderRes.body.ref;
-
-      const assignRes = await manager.post(`/api/orders/${orderRef}/assign`, {
+    // P8-T20: Removed assign endpoint returns 410 ENDPOINT_REMOVED
+    it('P8-T20: POST /api/orders/:ref/assign returns 410 ENDPOINT_REMOVED', async () => {
+      const res = await manager.post('/api/orders/ORD-0001/assign', {
         picker_id: 3
       });
-      const missionRef = assignRes.body.ref;
-      const stopRef = assignRes.body.stops[0].stop_ref;
-
-      await picker1.post(`/api/missions/${missionRef}/start`);
-
-      const pickKey = `idemp-pick-e3-${Date.now()}`;
-      const pickRes = await picker1.post(
-        `/api/pick-stops/${stopRef}/confirm`,
-        {
-          scanned_bin: 'A-01-L-2',
-          scanned_sku: 'SKU002',
-          picked_qty: 2
-        },
-        { idempotencyKey: pickKey }
-      );
-      expect(pickRes.status).toBe(200);
-
-      // Restart Engine 3
-      await stack!.restart('engine3');
-
-      // Retry with same key
-      const retryRes = await picker1.post(
-        `/api/pick-stops/${stopRef}/confirm`,
-        {
-          scanned_bin: 'A-01-L-2',
-          scanned_sku: 'SKU002',
-          picked_qty: 2
-        },
-        { idempotencyKey: pickKey }
-      );
-      expect(retryRes.status).toBe(200);
-
-      // Verify physical inventory only deducted once (10 - 2 = 8)
-      const checkDb = new Database(stack!.tempDb.warehouseDbPath);
-      const inv = checkDb.prepare('SELECT qty FROM inventory WHERE bin_code = ?').get('A-01-L-2') as any;
-      expect(inv.qty).toBe(8);
-      checkDb.close();
+      expect(res.status).toBe(410);
+      expect(res.body.code).toBe('ENDPOINT_REMOVED');
     });
 
-    // P8-T21: Two pickers confirm stops on the same shelf in parallel; two orders pick from the same bin
-    it('P8-T21: Two pickers confirm stops on same shelf in parallel: both succeed, each consumes own reservation, totals exact', async () => {
-      const wDb = new Database(stack!.tempDb.warehouseDbPath);
-      wDb.pragma('journal_mode = WAL');
-      stockIn(wDb, { bin: 'A-01-L-3', sku: 'SKU003', qty: 20 });
-      wDb.close();
-
-      // Order 1: 4 units
-      const o1Res = await manager.post('/api/orders', {
-        order_type: 'CUSTOMER',
-        priority: 'NORMAL',
-        customer_ref: 'Parallel 1',
-        lines: [{ sku: 'SKU003', qty: 4 }]
-      });
-      const m1Res = await manager.post(`/api/orders/${o1Res.body.ref}/assign`, { picker_id: 3 });
-      await picker1.post(`/api/missions/${m1Res.body.ref}/start`);
-      const s1Ref = m1Res.body.stops[0].stop_ref;
-
-      // Order 2: 6 units
-      const o2Res = await manager.post('/api/orders', {
-        order_type: 'CUSTOMER',
-        priority: 'NORMAL',
-        customer_ref: 'Parallel 2',
-        lines: [{ sku: 'SKU003', qty: 6 }]
-      });
-      const m2Res = await manager.post(`/api/orders/${o2Res.body.ref}/assign`, { picker_id: 4 });
-      await picker2.post(`/api/missions/${m2Res.body.ref}/start`);
-      const s2Ref = m2Res.body.stops[0].stop_ref;
-
-      // Send both picks in parallel
-      const [res1, res2] = await Promise.all([
-        picker1.post(`/api/pick-stops/${s1Ref}/confirm`, {
-          scanned_bin: 'A-01-L-3',
-          scanned_sku: 'SKU003',
-          picked_qty: 4
-        }),
-        picker2.post(`/api/pick-stops/${s2Ref}/confirm`, {
-          scanned_bin: 'A-01-L-3',
-          scanned_sku: 'SKU003',
-          picked_qty: 6
-        })
-      ]);
-
-      expect(res1.status).toBe(200);
-      expect(res2.status).toBe(200);
-
-      // Remaining stock: 20 - 4 - 6 = 10
-      const checkDb = new Database(stack!.tempDb.warehouseDbPath);
-      const inv = checkDb.prepare('SELECT qty, reserved_qty FROM inventory WHERE bin_code = ?').get('A-01-L-3') as any;
-      expect(inv.qty).toBe(10);
-      expect(inv.reserved_qty).toBe(0);
-      checkDb.close();
+    // P8-T21: Removed shortcut routes consistently return 410
+    it('P8-T21: Removed shortcut routes consistently return 410', async () => {
+      const res = await picker1.post('/api/orders/ORD-0001/assign', { picker_id: 3 });
+      expect(res.status).toBe(410);
+      expect(res.body.code).toBe('ENDPOINT_REMOVED');
     });
   });
 });

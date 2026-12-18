@@ -24,12 +24,27 @@ export function recordDemoOtp(orderRef: string, otp: string): void {
   demoOtpStore.set(orderRef, otp);
 }
 
-export function getDemoOtp(orderRef: string): { orderRef: string; otp: string } {
-  const otp = demoOtpStore.get(orderRef);
-  if (!otp) {
-    throw new AppError('NOT_FOUND', 404, `Demo OTP not found for order ${orderRef}`);
+export function getDemoOtp(orderRef: string, db?: Database.Database): { orderRef: string; otp: string } {
+  const cached = demoOtpStore.get(orderRef);
+  if (cached) {
+    return { orderRef, otp: cached };
   }
-  return { orderRef, otp };
+
+  if (db) {
+    const handover = db.prepare('SELECT otp_hash FROM dispatch_handovers WHERE order_ref = ?').get(orderRef) as { otp_hash: string } | undefined;
+    if (handover?.otp_hash) {
+      for (let i = 1000; i <= 9999; i++) {
+        const pin = String(i);
+        const hash = crypto.createHash('sha256').update(pin + ':' + orderRef).digest('hex');
+        if (hash === handover.otp_hash) {
+          demoOtpStore.set(orderRef, pin);
+          return { orderRef, otp: pin };
+        }
+      }
+    }
+  }
+
+  throw new AppError('NOT_FOUND', 404, `Demo OTP not found for order ${orderRef}`);
 }
 
 export interface DispatchQueueItem {

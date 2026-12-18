@@ -29,15 +29,22 @@ export const AppShell: React.FC<AppShellProps> = ({ navLinks }) => {
   const { connected, statusText } = useRealtimeStore();
   const [switchingRole, setSwitchingRole] = useState(false);
 
+  const isDemo = import.meta.env.VITE_DEMO_MODE === 'true';
+
   // Permissions for sidebar links
   const canControl = useCan('control:view');
   const canReceive = useCan('inbound:receive');
+  const canViewPo = useCan('po:view');
   const canInventory = useCan('inventory:view');
   const canOrders = useCan('order:view');
   const canPick = useCan('pick:execute');
   const canPack = useCan('pack:execute');
   const canException = useCan('exception:view');
   const canAudit = useCan('audit:view');
+  const canFloorTasks = useCan('floortask:claim');
+  const canAdjustments = useCan(['adjust:approve', 'adjust:approve_high', 'audit:view']);
+  const canCustomerRequests = useCan('customerrequest:view');
+  const canStorefront = useCan('storefront:manage');
 
   // Keyboard shortcut help modal & toast states
   const [helpOpen, setHelpOpen] = useState(false);
@@ -82,17 +89,11 @@ export const AppShell: React.FC<AppShellProps> = ({ navLinks }) => {
     if (!account || account.username === user?.username || switchingRole) return;
     setSwitchingRole(true);
     try {
-      const isDemo = import.meta.env.VITE_DEMO_MODE === 'true';
-      const endpoint = isDemo ? '/api/auth/dev-switch' : '/api/auth/login';
-      const body = isDemo
-        ? JSON.stringify({ username: account.username })
-        : JSON.stringify({ username: account.username, password: '' });
-
-      const resp = await apiFetch<AuthResponse>(endpoint, {
+      const resp = await apiFetch<AuthResponse>('/api/auth/dev-switch', {
         method: 'POST',
-        body
+        body: JSON.stringify({ username: account.username })
       });
-      login(resp.token, resp.user, resp.permissions);
+      login(resp.token, resp.user);
       queryClient.clear();
       navigate(getRoleWorkspace(resp.user.role));
     } catch (err) {
@@ -104,14 +105,21 @@ export const AppShell: React.FC<AppShellProps> = ({ navLinks }) => {
 
   const defaultLinks = [
     ...(canControl ? [{ to: '/', label: 'Home', testId: 'nav-home', hotkey: 'Alt+H' }] : []),
-    ...(canReceive ? [{ to: '/receiving', label: 'Receiving', testId: 'nav-receiving' }] : []),
+    ...(canReceive || canViewPo ? [{ to: '/receiving', label: canReceive ? 'Receiving' : 'Purchase Orders', testId: 'nav-receiving' }] : []),
     ...(canInventory ? [{ to: '/inventory', label: 'Inventory', testId: 'nav-inventory', hotkey: 'Alt+I' }] : []),
     ...(canOrders ? [{ to: '/orders', label: 'Orders', testId: 'nav-orders', hotkey: 'Alt+O' }] : []),
     ...(canPick ? [{ to: '/picking', label: 'Picking', testId: 'nav-picking', hotkey: 'Alt+P' }] : []),
-    ...(canPack ? [{ to: '/packing', label: 'Packing', testId: 'nav-packing' }] : []),
+    ...(canFloorTasks ? [{ to: '/floor/operator', label: 'Floor Tasks', testId: 'nav-floor-operator' }] : []),
+    ...(canPack ? [
+      { to: '/floor/pack', label: 'Pack Floor', testId: 'nav-pack-floor' },
+      { to: '/packing', label: 'Packing', testId: 'nav-packing' }
+    ] : []),
     ...(canException ? [{ to: '/exceptions', label: 'Exceptions', testId: 'nav-exceptions' }] : []),
+    ...(canAdjustments ? [{ to: '/adjustments', label: 'Adjustments', testId: 'nav-adjustments' }] : []),
     ...(canInventory ? [{ to: '/warehouse', label: 'Warehouse', testId: 'nav-warehouse', hotkey: 'Alt+W' }] : []),
     ...(canControl ? [{ to: '/tasks', label: 'Tasks', testId: 'nav-tasks' }] : []),
+    ...(canCustomerRequests ? [{ to: '/customer-requests', label: 'Demand Queue', testId: 'nav-customer-requests' }] : []),
+    ...(canStorefront ? [{ to: '/storefront-admin', label: 'Storefront', testId: 'nav-storefront-admin' }] : []),
     ...(canAudit ? [{ to: '/admin', label: 'Admin', testId: 'nav-admin' }] : [])
   ];
 
@@ -132,8 +140,8 @@ export const AppShell: React.FC<AppShellProps> = ({ navLinks }) => {
             {connected ? 'Live' : statusText || 'Reconnecting…'}
           </span>
 
-          {/* Quick Top Bar Role Switcher - Demo Mode Only */}
-          {import.meta.env.VITE_DEMO_MODE === 'true' && (
+          {/* Quick Top Bar Role Switcher - Demo Only */}
+          {isDemo && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 700 }}>
                 Role:

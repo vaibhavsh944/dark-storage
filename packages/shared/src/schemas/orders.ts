@@ -80,6 +80,7 @@ export interface OrderDto {
   priority: Priority;
   status: OrderStatus;
   customer_ref: string | null;
+  channel?: string | null;
   notes: string | null;
   requested_by: string;
   created_at: string;

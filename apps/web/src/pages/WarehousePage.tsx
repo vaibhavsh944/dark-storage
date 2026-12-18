@@ -5,6 +5,7 @@ import { ProductLabel } from '../components/ProductLabel.js';
 import { MissionRouteSelector } from '../components/MissionRouteSelector.js';
 import { ViewErrorBoundary } from '../components/ViewErrorBoundary.js';
 import { LabelPrintModal } from '../components/LabelPrintModal.js';
+import { ReslotWhatIfPanel } from '../components/ReslotWhatIfPanel.js';
 
 const FloorplanView = React.lazy(() => import('../features/floorplan/FloorplanView.js'));
 const TwinView = React.lazy(() => import('../features/twin/TwinView.js'));
@@ -12,7 +13,8 @@ const TwinView = React.lazy(() => import('../features/twin/TwinView.js'));
 export const WarehousePage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawView = searchParams.get('view');
-  const viewMode: 'cards' | 'map' | '3d' = rawView === 'map' || rawView === '3d' ? rawView : 'cards';
+  const viewMode: 'cards' | 'map' | '3d' | 'reslot' =
+    rawView === 'map' || rawView === '3d' || rawView === 'reslot' ? rawView : 'cards';
   const selectedMission = searchParams.get('mission') || '';
 
   const [locateQuery, setLocateQuery] = useState('');
@@ -25,7 +27,7 @@ export const WarehousePage: React.FC = () => {
   const { data, isLoading } = useWarehouseLayout();
   const { data: missionRoute } = useMissionRoute(selectedMission);
 
-  const setViewMode = (mode: 'cards' | 'map' | '3d') => {
+  const setViewMode = (mode: 'cards' | 'map' | '3d' | 'reslot') => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (mode === 'cards') {
@@ -136,6 +138,16 @@ export const WarehousePage: React.FC = () => {
             data-testid="view-tab-3d"
           >
             3D Twin
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'reslot'}
+            className={`tab-btn ${viewMode === 'reslot' ? 'active' : ''}`}
+            onClick={() => setViewMode('reslot')}
+            data-testid="view-tab-reslot"
+          >
+            Re-slot What-If
           </button>
         </div>
       </div>
@@ -294,6 +306,9 @@ export const WarehousePage: React.FC = () => {
           </ViewErrorBoundary>
         </Suspense>
       )}
+
+      {/* Mode 4: Re-slotting What-If Panel */}
+      {viewMode === 'reslot' && <ReslotWhatIfPanel />}
 
       {/* Floating Tooltip */}
       {hoveredBin && tooltipPos && (

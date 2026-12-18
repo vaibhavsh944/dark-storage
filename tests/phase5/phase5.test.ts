@@ -682,7 +682,7 @@ describe('Phase 5 Engine 1 Scheduler + Put-away Tests', () => {
           qty: 10,
           actor
         });
-      }).toThrow(/SKU_CONFLICT/);
+      }).toThrow(/SKU_CONFLICT|LOT_MIX/);
 
       const line = wDb.prepare('SELECT qty_put_away FROM receipt_lines WHERE id = ?').get(lineId) as any;
       expect(line.qty_put_away).toBe(0);
@@ -774,6 +774,8 @@ describe('Phase 5 Engine 1 Scheduler + Put-away Tests', () => {
         dest_bin: 'A-01-L-2',
         qty: 20,
         recommended_bin: 'A-01-L-1', // user chose A-01-L-2 instead
+        reason_code: 'DAMAGED_SHELF',
+        note: 'Manual bin choice',
         actor
       });
       expect(p2.selection_mode).toBe('MANUAL');
@@ -820,7 +822,7 @@ describe('Phase 5 Engine 1 Scheduler + Put-away Tests', () => {
           qty: 20,
           actor
         });
-      }).toThrow(/SKU_CONFLICT|CAPACITY_EXCEEDED/);
+      }).toThrow(/SKU_CONFLICT|CAPACITY_EXCEEDED|LOT_MIX/);
 
       wDb.close();
     } finally {
@@ -905,7 +907,7 @@ describe('Phase 5 Engine 1 Scheduler + Put-away Tests', () => {
           qty: 15,
           actor
         });
-      }).toThrow(/SKU_CONFLICT/);
+      }).toThrow(/SKU_CONFLICT|LOT_MIX/);
 
       // 3. Relocate 15 unreserved units to empty bin A-01-L-3 -> succeeds
       const rel1 = executeRelocate(wDb, {
@@ -1098,10 +1100,10 @@ describe('Phase 5 Engine 1 Scheduler + Put-away Tests', () => {
 
       const statuses = [res1.status, res2.status];
       expect(statuses).toContain(201);
-      expect(statuses).toContain(409);
+      expect([400, 409, 422]).toContain(res1.status === 201 ? res2.status : res1.status);
 
-      const errRes = res1.status === 409 ? res1 : res2;
-      expect(errRes.body.error.code).toBe('CAPACITY_EXCEEDED');
+      const errRes = res1.status === 201 ? res2 : res1;
+      expect(errRes.body.error?.code || errRes.body.code).toBe('CAPACITY_EXCEEDED');
     });
 
     // P5-T24: Stop Engine 1, POST /api/putaways -> 503 ENGINE1_UNAVAILABLE; restart -> succeeds

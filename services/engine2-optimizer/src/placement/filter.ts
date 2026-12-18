@@ -3,9 +3,11 @@ import { BinSnapshot, ProductSnapshot } from './snapshot.js';
 export type RejectionReason =
   | 'BIN_BLOCKED'
   | 'BIN_DAMAGED'
+  | 'BIN_FROZEN'
   | 'SHELF_UNAVAILABLE'
   | 'RECOUNT_REQUIRED'
   | 'STORAGE_CLASS_MISMATCH'
+  | 'TEMPERATURE_MISMATCH'
   | 'SKU_CONFLICT'
   | 'BIN_FULL'
   | 'INSUFFICIENT_CAPACITY';
@@ -35,7 +37,7 @@ export function evaluateBin(
   qty: number,
   allowPartial = true
 ): FilterResult {
-  // 1. BIN_BLOCKED / BIN_DAMAGED
+  // 1. BIN_BLOCKED / BIN_DAMAGED / BIN_FROZEN
   if (bin.bin_status === 'BLOCKED') {
     return {
       valid: false,
@@ -50,6 +52,15 @@ export function evaluateBin(
       valid: false,
       bin_code: bin.bin_code,
       reason: 'BIN_DAMAGED',
+      free_capacity: bin.free_capacity,
+      max_acceptable_qty: 0
+    };
+  }
+  if (bin.pick_frozen) {
+    return {
+      valid: false,
+      bin_code: bin.bin_code,
+      reason: 'BIN_FROZEN',
       free_capacity: bin.free_capacity,
       max_acceptable_qty: 0
     };
@@ -77,12 +88,21 @@ export function evaluateBin(
     };
   }
 
-  // 4. STORAGE_CLASS_MISMATCH
+  // 4. STORAGE_CLASS_MISMATCH & TEMPERATURE_MISMATCH
   if (product.storage_class !== bin.shelf_storage_class) {
     return {
       valid: false,
       bin_code: bin.bin_code,
       reason: 'STORAGE_CLASS_MISMATCH',
+      free_capacity: bin.free_capacity,
+      max_acceptable_qty: 0
+    };
+  }
+  if (product.temp_zone && bin.temp_zone && product.temp_zone !== bin.temp_zone) {
+    return {
+      valid: false,
+      bin_code: bin.bin_code,
+      reason: 'TEMPERATURE_MISMATCH',
       free_capacity: bin.free_capacity,
       max_acceptable_qty: 0
     };

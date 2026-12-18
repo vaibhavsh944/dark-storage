@@ -29,10 +29,27 @@ export function createPackingRouter(db: Database.Database): Router {
       const actor = req.body.actor || { id: 1, username: 'staff1', role: 'STAFF' };
       const session = openPackSession(db, {
         toteScan: req.body.toteScan,
+        orderRef: req.body.orderRef,
         benchCode: req.body.benchCode,
         actor
       });
       res.json(session);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // GET /internal/v1/packing/active
+  router.get('/internal/v1/packing/active', (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const bench = String(req.query.bench || 'BENCH-1');
+      const openSession = db
+        .prepare('SELECT * FROM pack_sessions WHERE bench_code = ? AND status = \'OPEN\' ORDER BY id DESC LIMIT 1')
+        .get(bench) as any;
+      if (!openSession) {
+        return res.json(null);
+      }
+      res.json(getPackSession(db, openSession.id));
     } catch (err) {
       next(err);
     }

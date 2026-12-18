@@ -1,7 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PickerMissionDTO } from '@dark-storage/shared';
 import { useAuthStore } from '../../stores/authStore.js';
+import { useMissionRoute } from '../../hooks/useWarehouseData.js';
+import { areNodesAdjacent, shortestNavPath } from '../../lib/warehouseGeometry.js';
+
+const FloorplanView = React.lazy(() => import('../../features/floorplan/FloorplanView.js'));
 
 export const PickerFloorPage: React.FC = () => {
   const token = useAuthStore((s) => s.token);
@@ -10,6 +14,10 @@ export const PickerFloorPage: React.FC = () => {
   const [scanInput, setScanInput] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
+  const [showRouteMap, setShowRouteMap] = useState(true);
+  const [reportModal, setReportModal] = useState(false);
+  const [reportKind, setReportKind] = useState<'MISSING' | 'DAMAGED' | 'BIN_BLOCKED'>('MISSING');
+  const [reportNote, setReportNote] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   const authHeaders = {
@@ -32,6 +40,9 @@ export const PickerFloorPage: React.FC = () => {
     },
     refetchInterval: 10000
   });
+
+  // 1b. Query full mission route for visual map
+  const { data: fullMission } = useMissionRoute(mission?.missionRef);
 
   // 2. Query claimable picker floor tasks (REPICK, PUTBACK) when idle
   const { data: floorTasks, refetch: refetchTasks } = useQuery<any[]>({
@@ -154,6 +165,34 @@ export const PickerFloorPage: React.FC = () => {
     }
   });
 
+  const reportMutation = useMutation({
+    mutationFn: async () => {
+      if (!activeStop) return;
+      const res = await fetch(`/api/pick-stops/${encodeURIComponent(activeStop.stopRef || String(activeStop.stopId))}/report-exception`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ kind: reportKind, note: reportNote })
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        let msg = text;
+        try { msg = JSON.parse(text).error?.message || JSON.parse(text).message || text; } catch {}
+        throw new Error(msg);
+      }
+      return res.json();
+    },
+    onSuccess: (updatedMission) => {
+      setReportModal(false);
+      setReportNote('');
+      setFeedback({ type: 'success', message: `Reported ${reportKind}. Bin frozen and route refreshed.` });
+      queryClient.setQueryData(['pickerActiveMission'], updatedMission);
+      refetchMission();
+    },
+    onError: (err: any) => {
+      setFeedback({ type: 'error', message: err.message || 'Failed to report problem' });
+    }
+  });
+
   // Active stop in mission
   const activeStop = mission?.stops.find((s) => !['DONE', 'SHORT', 'CANCELLED'].includes(s.step));
 
@@ -258,13 +297,72 @@ export const PickerFloorPage: React.FC = () => {
           {/* Serpentine Progress */}
           <div style={{ marginBottom: '1.25rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.25rem' }}>
-              <span>Progress: Stop {mission.doneStops + 1} of {mission.totalStops}</span>
+              <span>Progress: Stop {Math.min(mission.doneStops + 1, mission.totalStops)} of {mission.totalStops}</span>
               <span>{Math.round((mission.doneStops / mission.totalStops) * 100)}%</span>
             </div>
             <div style={{ width: '100%', height: '8px', background: '#e0e0e0', borderRadius: '4px', overflow: 'hidden' }}>
               <div style={{ width: `${(mission.doneStops / mission.totalStops) * 100}%`, height: '100%', background: '#34a853' }} />
             </div>
           </div>
+
+          {/* Interactive Route Map & Directions for Picker */}
+          {fullMission?.route && (
+            <div style={{ marginBottom: '1.25rem', border: '1px solid #374151', borderRadius: '8px', padding: '0.75rem', background: '#111827', color: '#f3f4f6' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: showRouteMap ? '0.75rem' : 0 }}>
+                <div>
+                  <strong style={{ fontSize: '0.95rem', color: '#8ab4f8' }}>
+                    🗺️ Picking Route ({fullMission.route.algorithm} · {fullMission.route.total_distance?.toFixed?.(1) ?? fullMission.route.total_distance} u)
+                  </strong>
+                  <div style={{ fontSize: '0.78rem', color: '#9ca3af' }}>
+                    {fullMission.route.start || 'DOCK'} → {fullMission.stops.length} stop{fullMission.stops.length === 1 ? '' : 's'} → {fullMission.route.end || 'PACK'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRouteMap((v) => !v)}
+                  style={{
+                    padding: '4px 10px',
+                    backgroundColor: '#1f2937',
+                    color: '#e5e7eb',
+                    border: '1px solid #4b5563',
+                    borderRadius: '4px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {showRouteMap ? 'Hide Map' : 'Show Map'}
+                </button>
+              </div>
+
+              {showRouteMap && (
+                <div>
+                  <Suspense fallback={<div style={{ padding: '1.5rem', textAlign: 'center', color: '#9ca3af' }}>Loading route map...</div>}>
+                    <FloorplanView mission={fullMission} blindMode={true} height="300px" />
+                  </Suspense>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '0.6rem' }}>
+                    {(fullMission.route.legs || []).map((leg, idx) => {
+                      let displayPath = Array.isArray(leg.path) ? leg.path : [leg.from, leg.to];
+                      let displayDist = leg.distance;
+                      if (displayPath.length === 2 && !areNodesAdjacent(displayPath[0], displayPath[1])) {
+                        const expanded = shortestNavPath(displayPath[0], displayPath[1]);
+                        if (expanded.path.length > 2) {
+                          displayPath = expanded.path;
+                          if (expanded.distance > 0) displayDist = expanded.distance;
+                        }
+                      }
+                      return (
+                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', fontFamily: 'monospace', padding: '4px 8px', background: '#1f2937', borderRadius: '4px' }}>
+                          <span>Leg {idx + 1}: {displayPath.join(' → ')}</span>
+                          <span style={{ color: '#8ab4f8', fontWeight: 700 }}>{displayDist?.toFixed?.(1) ?? '0.0'} u</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Active Stop Card */}
           {activeStop ? (
@@ -370,6 +468,27 @@ export const PickerFloorPage: React.FC = () => {
                   </button>
                 </div>
               </form>
+
+              {/* Report Problem Button */}
+              <div style={{ marginTop: '0.75rem', display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => setReportModal(true)}
+                  disabled={reportMutation.isPending}
+                  style={{
+                    background: '#fef7e0',
+                    color: '#b06000',
+                    border: '1px solid #f9ab00',
+                    borderRadius: '4px',
+                    padding: '0.4rem 0.8rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    fontSize: '0.85rem'
+                  }}
+                >
+                  ⚠️ Report Problem (Missing / Damaged / Blocked)
+                </button>
+              </div>
             </div>
           ) : (
             <div style={{ padding: '2rem', textAlign: 'center', background: '#e6f4ea', borderRadius: '8px', color: '#137333' }}>
@@ -383,6 +502,79 @@ export const PickerFloorPage: React.FC = () => {
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Report Problem Modal */}
+      {reportModal && activeStop && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.6)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 9999
+        }}>
+          <div style={{
+            background: '#fff',
+            borderRadius: '8px',
+            padding: '1.5rem',
+            width: '90%',
+            maxWidth: '480px',
+            boxShadow: '0 4px 16px rgba(0,0,0,0.2)'
+          }}>
+            <h3 style={{ margin: '0 0 1rem 0', color: '#b06000' }}>⚠️ Report Stop Problem</h3>
+            <p style={{ margin: '0 0 1rem 0', fontSize: '0.9rem', color: '#666' }}>
+              Reporting freezes bin <strong>{activeStop.binCode}</strong> immediately and attempts an automated reroute for SKU <strong>{activeStop.sku}</strong>.
+            </p>
+
+            <div style={{ marginBottom: '1rem' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', marginBottom: '0.25rem' }}>Problem Type</label>
+              <select
+                value={reportKind}
+                onChange={(e) => setReportKind(e.target.value as any)}
+                style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', border: '1px solid #ccc' }}
+              >
+                <option value="MISSING">Missing Stock (Bin Empty or Short)</option>
+                <option value="DAMAGED">Damaged Goods (Unpickable)</option>
+                <option value="BIN_BLOCKED">Bin Blocked / Inaccessible</option>
+              </select>
+            </div>
+
+            <div style={{ marginBottom: '1.25rem' }}>
+              <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', marginBottom: '0.25rem' }}>Notes (Optional)</label>
+              <input
+                type="text"
+                value={reportNote}
+                onChange={(e) => setReportNote(e.target.value)}
+                placeholder="Additional notes for floor supervisor..."
+                style={{ width: '100%', padding: '0.5rem', borderRadius: '4px', border: '1px solid #ccc', boxSizing: 'border-box' }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <button
+                type="button"
+                onClick={() => setReportModal(false)}
+                disabled={reportMutation.isPending}
+                style={{ padding: '0.5rem 1rem', borderRadius: '4px', border: '1px solid #ccc', background: '#f1f3f4', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => reportMutation.mutate()}
+                disabled={reportMutation.isPending}
+                style={{ padding: '0.5rem 1rem', borderRadius: '4px', border: 'none', background: '#d93025', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+              >
+                {reportMutation.isPending ? 'Reporting...' : 'Submit Report & Reroute'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

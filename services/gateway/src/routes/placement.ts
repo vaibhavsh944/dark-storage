@@ -45,6 +45,7 @@ placementRouter.post('/recommend', requirePerm('putaway:execute'), async (req: R
         qty: requestedQty,
         allow_partial: true,
         include_all: parsed.include_all,
+        explainable: true,
         max_alternatives: 10
       },
       requestId: req.requestId

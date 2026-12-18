@@ -82,6 +82,8 @@ export const AllocationModal: React.FC<AllocationModalProps> = ({ receiptLine, o
   const [submitStatusText, setSubmitStatusText] = useState<string | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [overrideReasonCode, setOverrideReasonCode] = useState('BIN_FULL');
+  const [overrideNote, setOverrideNote] = useState('');
 
   const { data, isLoading, refetch, dataUpdatedAt } = useQuery<RecommendationData>({
     queryKey: ['placement', 'recommend', receiptLine.line_id, qty, showAllBins],
@@ -169,6 +171,14 @@ export const AllocationModal: React.FC<AllocationModalProps> = ({ receiptLine, o
         return;
       }
 
+      const isOverride = Boolean(data?.recommended?.bin_code && selectedBin && selectedBin !== data.recommended.bin_code);
+      if (isOverride && !overrideNote.trim()) {
+        setErrorMessage('Reason note is required when overriding recommended putaway bin');
+        setIsSubmitting(false);
+        setSubmitStatusText(null);
+        return;
+      }
+
       setSubmitStatusText('Submitting put-away task…');
       const idemKey = crypto.randomUUID();
 
@@ -179,7 +189,9 @@ export const AllocationModal: React.FC<AllocationModalProps> = ({ receiptLine, o
           receipt_line_id: receiptLine.line_id,
           dest_bin: selectedBin,
           qty,
-          recommended_bin: data?.recommended?.bin_code
+          recommended_bin: data?.recommended?.bin_code,
+          reason_code: isOverride ? overrideReasonCode : undefined,
+          note: isOverride ? overrideNote.trim() : undefined
         })
       });
 
@@ -416,6 +428,25 @@ export const AllocationModal: React.FC<AllocationModalProps> = ({ receiptLine, o
                     ))}
                   </div>
                 </div>
+
+                {/* Plain-Language Recommendation Explanation */}
+                {data.recommended.reason && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: '10px 14px',
+                      backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                      borderLeft: '4px solid #3b82f6',
+                      borderRadius: 4,
+                      fontSize: 13,
+                      lineHeight: 1.5
+                    }}
+                    data-testid="alloc-recommendation-explanation"
+                  >
+                    <strong style={{ color: '#3b82f6' }}>💡 Recommendation Rationale: </strong>
+                    <span>{data.recommended.reason}</span>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="alert alert-warning">
@@ -563,6 +594,51 @@ export const AllocationModal: React.FC<AllocationModalProps> = ({ receiptLine, o
                 </div>
               )}
             </div>
+
+            {/* Manual Putaway Override Form */}
+            {Boolean(data?.recommended?.bin_code && selectedBin && selectedBin !== data.recommended.bin_code) && (
+              <div
+                style={{
+                  marginTop: 16,
+                  padding: 12,
+                  backgroundColor: 'rgba(245, 158, 11, 0.08)',
+                  border: '1px solid var(--accent-warning)',
+                  borderRadius: 6
+                }}
+                data-testid="alloc-override-box"
+              >
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8, color: 'var(--accent-warning)' }}>
+                  ⚠️ Manual Putaway Override (Selected {selectedBin} vs Recommended {data.recommended?.bin_code})
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12 }}>
+                  <div>
+                    <label style={{ fontSize: 12 }}>Override Reason Code *</label>
+                    <select
+                      className="input"
+                      value={overrideReasonCode}
+                      onChange={(e) => setOverrideReasonCode(e.target.value)}
+                      data-testid="alloc-override-reason"
+                    >
+                      <option value="BIN_FULL">BIN_FULL (spawns count)</option>
+                      <option value="BIN_BLOCKED">BIN_BLOCKED (spawns count)</option>
+                      <option value="DAMAGED">DAMAGED</option>
+                      <option value="OTHER">OTHER</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12 }}>Reason Note *</label>
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="Explain why recommended bin cannot be used..."
+                      value={overrideNote}
+                      onChange={(e) => setOverrideNote(e.target.value)}
+                      data-testid="alloc-override-note"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Footer with Confirm Action */}
             <div

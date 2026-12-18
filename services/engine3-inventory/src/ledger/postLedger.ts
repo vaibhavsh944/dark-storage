@@ -52,6 +52,7 @@ export interface LedgerEntry {
   actorId?: string | null;
   reasonCode?: string | null;
   note?: string | null;
+  movementRef?: string | null;
 }
 
 export interface PostLedgerOptions {
@@ -196,7 +197,7 @@ export function postLedger(
         `).get(line.to) as { total_qty: number };
 
         if (currentQtyRow.total_qty + line.qty > bin.capacity) {
-          throw new AppError('VALIDATION_FAILED', 422, `Bin capacity exceeded: ${currentQtyRow.total_qty + line.qty} > ${bin.capacity}`);
+          throw new AppError('CAPACITY_EXCEEDED', 409, `Bin capacity exceeded: ${currentQtyRow.total_qty + line.qty} > ${bin.capacity}`);
         }
       }
     }
@@ -346,7 +347,8 @@ export function postLedger(
 
     const numericActor = actor?.id != null ? Number(actor.id) || null : null;
 
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       if (line.from.startsWith('BIN:') || line.to.startsWith('BIN:') || line.from.startsWith('STAGED:') || line.to.startsWith('STAGED:')) {
         let movType: 'RECEIVE' | 'PUTAWAY' | 'RELOCATE' | 'PICK' | 'ADJUSTMENT' = 'ADJUSTMENT';
         let fromKind: 'EXTERNAL' | 'STAGING' | 'BIN' | 'ADJUSTMENT' = 'ADJUSTMENT';
@@ -364,7 +366,7 @@ export function postLedger(
           movType = 'RELOCATE';
           fromKind = 'BIN';
           toKind = 'BIN';
-        } else if (line.from.startsWith('BIN:') && (line.to.startsWith('TOTE:') || line.to.startsWith('BENCH:') || line.to === 'SHIPPED')) {
+        } else if (line.type === 'PICK' || (line.from.startsWith('BIN:') && (line.to.startsWith('TOTE:') || line.to.startsWith('BENCH:') || line.to === 'SHIPPED'))) {
           movType = 'PICK';
           fromKind = 'BIN';
           toKind = 'ORDER_PACKING';
@@ -374,6 +376,17 @@ export function postLedger(
           toKind = line.to.startsWith('BIN:') ? 'BIN' : 'ADJUSTMENT';
         }
 
+        let fromRefVal: string | null = line.from;
+        if (line.from.startsWith('BIN:')) fromRefVal = line.from.slice(4);
+        else if (line.from.startsWith('STAGED:')) fromRefVal = line.from.slice(7);
+        else if (line.from === 'EXT') fromRefVal = null;
+
+        let toRefVal: string | null = line.to;
+        if (movType === 'PICK' && line.orderRef) toRefVal = line.orderRef;
+        else if (line.to.startsWith('BIN:')) toRefVal = line.to.slice(4);
+        else if (line.to.startsWith('STAGED:')) toRefVal = line.to.slice(7);
+        else if (line.to === 'EXT') toRefVal = null;
+
         try {
           const movRef = nextRef(db, 'MOV');
           movStmt.run({
@@ -382,14 +395,17 @@ export function postLedger(
             sku: line.sku,
             qty: line.qty,
             from_kind: fromKind,
-            from_ref: line.from,
+            from_ref: fromRefVal,
             to_kind: toKind,
-            to_ref: line.to,
+            to_ref: toRefVal,
             related_type: line.refType || 'LEDGER',
             related_ref: line.refId || line.orderRef || null,
             performed_by: numericActor,
             created_at: now
           });
+          if (results[i]) {
+            results[i].movementRef = movRef;
+          }
         } catch {
           // Non-blocking projection fallback
         }
@@ -404,6 +420,13 @@ export function reconcileLedger(db: Database.Database): {
   ok: boolean;
   zeroSumOk: boolean;
   mismatches: Array<{
+    binCode: string;
+    inventoryQty: number;
+    binsQty: number;
+    ledgerQty: number;
+  }>;
+  drift_count: number;
+  drifts: Array<{
     binCode: string;
     inventoryQty: number;
     binsQty: number;
@@ -459,6 +482,8 @@ export function reconcileLedger(db: Database.Database): {
   return {
     ok,
     zeroSumOk,
-    mismatches
+    mismatches,
+    drift_count: mismatches.length,
+    drifts: mismatches
   };
 }

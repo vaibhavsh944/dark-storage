@@ -4,6 +4,8 @@ import { runInTx } from '../db/tx.js';
 import { getConfig } from './config.js';
 import { toCountTaskDTO } from '../dto/floorDtos.js';
 import { appendAudit } from '../audit/appendAudit.js';
+import { nextRef } from './ids.js';
+import { emit } from './outbox.js';
 
 export interface FloorTaskActor {
   id: number | string;
@@ -11,6 +13,71 @@ export interface FloorTaskActor {
   name?: string;
   role?: string;
   permissions?: string[];
+}
+
+export function createFloorTask(
+  db: Database.Database,
+  input: {
+    type: 'COUNT' | 'RELOCATE' | 'REPLENISH' | 'PUTBACK' | 'REPICK' | 'EXPIRY_REMOVE';
+    binCode?: string;
+    destBinCode?: string;
+    sku?: string;
+    lotId?: string;
+    qty?: number;
+    orderRef?: string;
+    sourceRef?: string;
+    priority?: number;
+    dueAt?: string;
+    createdBy?: string;
+    payload?: any;
+  }
+): string {
+  return runInTx(db, () => {
+    const taskRef = nextRef(db, 'FT');
+    const nowIso = new Date().toISOString();
+
+    db.prepare(`
+      INSERT INTO floor_tasks (
+        task_ref, type, status, bin_code, dest_bin_code, sku, lot_id,
+        qty, order_ref, source_ref, priority, due_at, payload, created_by, created_at
+      ) VALUES (
+        ?, ?, 'OPEN', ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?, ?
+      )
+    `).run(
+      taskRef,
+      input.type,
+      input.binCode || null,
+      input.destBinCode || null,
+      input.sku || null,
+      input.lotId || null,
+      input.qty ?? null,
+      input.orderRef || null,
+      input.sourceRef || null,
+      input.priority ?? 300,
+      input.dueAt || null,
+      input.payload ? JSON.stringify(input.payload) : null,
+      input.createdBy || 'SYSTEM',
+      nowIso
+    );
+
+    appendAudit(db, {
+      actor: { id: input.createdBy || 'SYSTEM', role: 'SYSTEM' },
+      action: 'FLOOR_TASK_CREATED',
+      entity_type: 'FLOOR_TASK',
+      entity_id: taskRef,
+      details: { type: input.type, bin_code: input.binCode, sku: input.sku }
+    });
+
+    emit(db, {
+      event_type: 'floortask.created',
+      entity_type: 'FLOOR_TASK',
+      entity_id: taskRef,
+      data: { ref: taskRef, type: input.type }
+    });
+
+    return taskRef;
+  });
 }
 
 export function listFloorTasks(
@@ -98,6 +165,23 @@ export function claimFloorTask(db: Database.Database, taskRef: string, actor: Fl
       throw new AppError('TASK_NOT_OPEN', 409, `Task is in status ${task.status}`);
     }
 
+    if (task.type === 'COUNT' && task.payload) {
+      try {
+        const p = typeof task.payload === 'string' ? JSON.parse(task.payload) : task.payload;
+        if (
+          p.previous_counter &&
+          (p.previous_counter === actor.username ||
+            p.previous_counter === actor.name ||
+            String(p.previous_counter) === String(actor.id) ||
+            p.previous_counter_id === actor.id)
+        ) {
+          throw new AppError('COUNTER_MUST_DIFFER', 403, 'A different counter must perform round 2 count');
+        }
+      } catch (e: any) {
+        if (e.code === 'COUNTER_MUST_DIFFER') throw e;
+      }
+    }
+
     // Permission check based on type
     const perms = actor.permissions || [];
     if (['COUNT', 'RELOCATE', 'REPLENISH', 'EXPIRY_REMOVE'].includes(task.type)) {
@@ -113,6 +197,7 @@ export function claimFloorTask(db: Database.Database, taskRef: string, actor: Fl
     const leaseSec = getConfig<number>(db, 'lease.floor_task_seconds') || 300;
     const now = new Date();
     const leaseExpiresAt = new Date(now.getTime() + leaseSec * 1000).toISOString();
+    const actorIdStr = String(actor.id);
 
     const res = db.prepare(`
       UPDATE floor_tasks
@@ -121,7 +206,7 @@ export function claimFloorTask(db: Database.Database, taskRef: string, actor: Fl
           lease_expires_at = ?,
           version = version + 1
       WHERE id = ? AND version = ? AND status = 'OPEN'
-    `).run(actorId, leaseExpiresAt, task.id, task.version);
+    `).run(actorIdStr, leaseExpiresAt, task.id, task.version);
 
     if (res.changes !== 1) {
       throw new AppError('VERSION_CONFLICT', 409, 'Floor task was claimed by another worker');

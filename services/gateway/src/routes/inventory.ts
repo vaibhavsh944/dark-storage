@@ -119,6 +119,27 @@ inventoryRouter.get('/movements', requirePerm('inventory:view'), async (req: Req
   }
 });
 
+// POST /api/inventory/damage-flag (damage:flag)
+inventoryRouter.post('/damage-flag', requirePerm('damage:flag'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const actor = req.user
+      ? { id: req.user.id, role: req.user.role, username: req.user.username, display_name: req.user.name }
+      : null;
+
+    const result = await callEngine3({
+      method: 'POST',
+      path: '/internal/v1/inventory/damage-flag',
+      body: req.body,
+      requestId: req.requestId,
+      actor,
+    });
+
+    res.status(result.status).json(result.data);
+  } catch (err) {
+    next(err);
+  }
+});
+
 // POST /api/inventory/relocate (relocate:execute - OPERATOR only) - via Engine 1
 inventoryRouter.post('/relocate', requirePerm('relocate:execute'), async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -153,4 +174,3 @@ inventoryRouter.post('/relocate', requirePerm('relocate:execute'), async (req: R
     next(err);
   }
 });
-

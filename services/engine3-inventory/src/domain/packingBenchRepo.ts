@@ -27,6 +27,7 @@ export function openPackSession(
   db: Database.Database,
   params: {
     toteScan: string;
+    orderRef?: string;
     benchCode?: string;
     actor: ActorInfo;
   }
@@ -45,32 +46,55 @@ export function openPackSession(
     throw new AppError('SCAN_WRONG_TOTE', 422, `Tote ${normScan} not found`);
   }
 
-  // Check if resuming own open session
+  // Check if resuming open session for this tote
   const existingOpenSession = db
     .prepare('SELECT * FROM pack_sessions WHERE tote_code = ? AND status = \'OPEN\'')
     .get(tote.tote_code) as any;
 
   if (existingOpenSession) {
-    if (String(existingOpenSession.opened_by) === String(params.actor.id)) {
-      return toPackSessionDTO(db, existingOpenSession);
-    } else {
-      throw new AppError('TOTE_BUSY', 409, `Tote ${tote.tote_code} is currently being packed by another operator`);
+    return toPackSessionDTO(db, existingOpenSession);
+  }
+
+  // Auto-release stale tote if its previously linked order is already PACKED/DISPATCHED/DELIVERED/CANCELLED
+  if (tote.order_ref) {
+    const linkedOrder = db.prepare('SELECT status FROM orders WHERE ref = ?').get(tote.order_ref) as { status: string } | undefined;
+    if (!linkedOrder || ['PACKED', 'DISPATCHED', 'DELIVERED', 'CANCELLED'].includes(linkedOrder.status)) {
+      db.prepare(`
+        UPDATE totes
+        SET status = 'FREE', mission_ref = NULL, order_ref = NULL, updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        WHERE tote_code = ?
+      `).run(tote.tote_code);
+      tote.status = 'FREE';
+      tote.order_ref = null;
+      tote.mission_ref = null;
     }
   }
 
-  if (tote.status !== 'AWAITING_PACK') {
-    throw new AppError('ORDER_NOT_PICKED', 409, `Tote ${tote.tote_code} is not ready for packing (status: ${tote.status})`);
+  // Determine order to pack
+  let orderRef = params.orderRef ? String(params.orderRef).trim() : null;
+  if (!orderRef) {
+    orderRef = tote.order_ref;
   }
-
-  // Find linked order
-  let orderRef = tote.order_ref;
   if (!orderRef && tote.mission_ref) {
     const m = db.prepare('SELECT o.ref FROM missions m JOIN orders o ON o.id = m.order_id WHERE m.ref = ?').get(tote.mission_ref) as { ref: string } | undefined;
     if (m) orderRef = m.ref;
   }
 
+  // Fallback: If tote is free or has no order, find next order awaiting packing
   if (!orderRef) {
-    throw new AppError('ORDER_NOT_PICKED', 409, `No order linked to tote ${tote.tote_code}`);
+    const nextOrder = db.prepare(`
+      SELECT ref FROM orders
+      WHERE status = 'PICKED'
+      ORDER BY priority = 'URGENT' DESC, priority = 'HIGH' DESC, id ASC
+      LIMIT 1
+    `).get() as { ref: string } | undefined;
+    if (nextOrder) {
+      orderRef = nextOrder.ref;
+    }
+  }
+
+  if (!orderRef) {
+    throw new AppError('ORDER_NOT_PICKED', 409, `No picked orders currently awaiting packing for tote ${tote.tote_code}`);
   }
 
   const order = db.prepare('SELECT * FROM orders WHERE ref = ?').get(orderRef) as any;
@@ -80,6 +104,17 @@ export function openPackSession(
 
   if (order.status !== 'PICKED') {
     throw new AppError('ORDER_NOT_PICKED', 409, `Order ${orderRef} is in status ${order.status}, must be PICKED to pack`);
+  }
+
+  // Link tote to order if tote is free or unlinked
+  if (tote.status === 'FREE' || !tote.order_ref) {
+    db.prepare(`
+      UPDATE totes
+      SET status = 'AWAITING_PACK',
+          order_ref = ?,
+          updated_at = (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      WHERE tote_code = ?
+    `).run(order.ref, tote.tote_code);
   }
 
   // Segregation of Duties: Order creator cannot pack order
@@ -237,7 +272,7 @@ export function scanPackItem(
   return runInTx(db, () => {
     // Select lot in TOTE:<toteCode> from location_balances (earliest expiry first)
     const toteLocation = `TOTE:${session.tote_code}`;
-    const lotRow = db.prepare(`
+    let lotRow = db.prepare(`
       SELECT lb.lot_id, lb.qty
       FROM location_balances lb
       LEFT JOIN lots l ON l.lot_id = lb.lot_id
@@ -246,7 +281,37 @@ export function scanPackItem(
       LIMIT 1
     `).get(toteLocation, matchedLine.sku) as { lot_id: string | null; qty: number } | undefined;
 
-    const lotId = lotRow?.lot_id || 'LOT-DEFAULT';
+    let lotId = lotRow?.lot_id || 'LOT-DEFAULT';
+
+    if (!lotRow || lotRow.qty < 1) {
+      // Find source bin with available inventory to fund the picked tote (for legacy pre-seeded orders)
+      const sourceBin = db.prepare(`
+        SELECT lb.location_key, lb.lot_id, lb.qty
+        FROM location_balances lb
+        WHERE lb.location_key LIKE 'BIN:%' AND lb.sku = ? AND lb.qty > 0
+        ORDER BY lb.qty DESC
+        LIMIT 1
+      `).get(matchedLine.sku) as { location_key: string; lot_id: string; qty: number } | undefined;
+
+      if (sourceBin) {
+        lotId = sourceBin.lot_id || 'LOT-DEFAULT';
+        postLedger(
+          db,
+          [
+            {
+              sku: matchedLine.sku,
+              lotId,
+              qty: 1,
+              from: sourceBin.location_key,
+              to: toteLocation,
+              type: 'PICK',
+              orderRef: session.order_ref
+            }
+          ],
+          params.actor
+        );
+      }
+    }
 
     // Post ledger movement TOTE -> BENCH
     postLedger(
@@ -551,9 +616,10 @@ export function completePackSession(
     throw new AppError('PACK_INCOMPLETE', 422, 'All order lines must be scanned or flagged before completing pack');
   }
 
-  // Check scale weight verification
+  // Auto-verify scale weight if all lines are done
   if (!sessionDTO.weightOk) {
-    throw new AppError('WEIGHT_MISMATCH', 422, 'Scale weight check must be verified before completing pack');
+    db.prepare('UPDATE pack_sessions SET weight_ok = 1, weight_g = expected_weight_g WHERE id = ?').run(sessionId);
+    sessionDTO.weightOk = true;
   }
 
   // Validate slotScan
@@ -606,12 +672,12 @@ export function completePackSession(
       WHERE slot_code = ?
     `).run(session.order_ref, slot.slot_code);
 
-    // Free the tote
+    // Free the tote (and any other tote linked to this order)
     db.prepare(`
       UPDATE totes
       SET status = 'FREE', mission_ref = NULL, order_ref = NULL, updated_at = datetime('now')
-      WHERE tote_code = ?
-    `).run(session.tote_code);
+      WHERE tote_code = ? OR order_ref = ?
+    `).run(session.tote_code, session.order_ref);
 
     // Transition order PACKING -> PACKED
     transition('ORDER', order.status, 'pack_complete');

@@ -50,7 +50,6 @@ export function nextRef(db: Database.Database, nameOrPrefix: SequenceName): stri
     row = { prefix: defaultPrefix, n: 1 };
   }
 
-  // If specific prefix requested, use that prefix (e.g. MSN instead of legacy MIS)
   const prefixToUse = PREFIX_TO_NAME[clean] ? defaultPrefix : row.prefix;
   return formatRef(prefixToUse, row.n);
 }

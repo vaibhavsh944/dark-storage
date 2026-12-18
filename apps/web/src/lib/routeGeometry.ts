@@ -2,7 +2,7 @@
  * Route path flattening, waypoint coordinates and distance accumulation.
  */
 
-import { nodeXY } from './warehouseGeometry.js';
+import { nodeXY, areNodesAdjacent, shortestNavPath } from './warehouseGeometry.js';
 
 export interface RouteLegInput {
   from: string;
@@ -52,8 +52,16 @@ export function flattenRoute(route?: RouteInput | null): FlattenedRoute {
   let runningDist = 0;
 
   for (const leg of route.legs) {
-    const path = leg.path || [];
+    let path = leg.path || [];
     if (path.length === 0) continue;
+
+    // Expand direct 2-node hops that skip aisle/cross-aisle waypoints
+    if (path.length === 2 && !areNodesAdjacent(path[0], path[1])) {
+      const expanded = shortestNavPath(path[0], path[1]);
+      if (expanded.path.length > 2) {
+        path = expanded.path;
+      }
+    }
 
     // Calculate segment distance breakdown within this leg
     // If leg has geometric distances between nodes, apportion accurately

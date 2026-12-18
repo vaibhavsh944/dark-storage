@@ -2,10 +2,18 @@ import { z } from 'zod';
 
 export const ReceiptLineInputSchema = z.object({
   sku: z.string().min(1),
-  qty: z.number().int().min(1).max(100000)
+  qty: z.number().int().min(1).max(100000),
+  lot_code: z.string().optional().nullable(),
+  mfg_date: z.string().optional().nullable(),
+  expiry_date: z.string().optional().nullable(),
+  damaged_qty: z.number().int().min(0).optional().default(0),
+  discrepancy_reason: z.string().optional().nullable(),
+  qc_status: z.enum(['PASSED', 'REJECTED', 'PENDING_INSPECTION']).optional().default('PASSED')
 });
 
 export const CreateReceiptSchema = z.object({
+  po_ref: z.string().optional().nullable(),
+  asn_ref: z.string().optional().nullable(),
   supplier: z.string().max(80).optional().nullable(),
   reference_no: z.string().max(80).optional().nullable(),
   notes: z.string().max(500).optional().nullable(),

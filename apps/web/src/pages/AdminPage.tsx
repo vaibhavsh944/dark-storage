@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../api/client.js';
 import { useAuthStore } from '../stores/authStore.js';
-import { useCan } from '../hooks/useCan.js';
 import { StressLabView } from '../features/stresslab/StressLabView.js';
 import { LabelPrintModal } from '../components/LabelPrintModal.js';
 
@@ -47,6 +46,17 @@ export const AdminPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [labelModalOpen, setLabelModalOpen] = useState(false);
 
+  // Chain verification & export state
+  const [verifyResult, setVerifyResult] = useState<{
+    ok: boolean;
+    checked: number;
+    brokenAtSeq: number | null;
+    headHash: string | null;
+  } | null>(null);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
   // Applied filters (on submit)
   const [appliedFilters, setAppliedFilters] = useState<{
     entity_type?: string;
@@ -54,38 +64,6 @@ export const AdminPage: React.FC = () => {
     actor_id?: string;
     action?: string;
   }>({});
-
-  const canAuditView = useCan('audit:view');
-  const canAuditVerify = useCan('audit:verify');
-  const canAuditExport = useCan('audit:export');
-
-  // Audit chain verification state
-  const [verifyResult, setVerifyResult] = useState<{
-    ok: boolean;
-    checked: number;
-    brokenAtSeq: number | null;
-    headHash?: string;
-  } | null>(null);
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [verifyError, setVerifyError] = useState<string | null>(null);
-
-  const handleVerifyChain = async () => {
-    setIsVerifying(true);
-    setVerifyError(null);
-    setVerifyResult(null);
-    try {
-      const res = await apiFetch<any>('/api/audit/verify');
-      setVerifyResult(res);
-    } catch (err: any) {
-      setVerifyError(err.message || 'Verification request failed');
-    } finally {
-      setIsVerifying(false);
-    }
-  };
-
-  const handleExportCsv = () => {
-    window.open('/api/audit/export', '_blank');
-  };
 
   const {
     data: auditData,
@@ -108,7 +86,7 @@ export const AdminPage: React.FC = () => {
       params.set('limit', '25');
       return apiFetch(`/api/audit?${params.toString()}`);
     },
-    enabled: activeTab === 'audit' && canAuditView
+    enabled: activeTab === 'audit' && user?.role === 'MANAGER'
   });
 
   const {
@@ -120,7 +98,7 @@ export const AdminPage: React.FC = () => {
   } = useQuery<IntegrityResponse>({
     queryKey: ['admin-integrity'],
     queryFn: () => apiFetch('/api/admin/integrity'),
-    enabled: activeTab === 'integrity' && canAuditView
+    enabled: activeTab === 'integrity' && user?.role === 'MANAGER'
   });
 
   const handleApplyFilters = (e: React.FormEvent) => {
@@ -143,12 +121,61 @@ export const AdminPage: React.FC = () => {
     setAppliedFilters({});
   };
 
-  if (!canAuditView) {
+  const handleVerifyChain = async () => {
+    try {
+      setIsVerifying(true);
+      const res = await apiFetch<{
+        ok: boolean;
+        checked: number;
+        brokenAtSeq: number | null;
+        headHash: string | null;
+      }>('/api/audit/verify');
+      setVerifyResult(res);
+    } catch (err: any) {
+      setVerifyResult({
+        ok: false,
+        checked: 0,
+        brokenAtSeq: null,
+        headHash: null
+      });
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    try {
+      setIsExporting(true);
+      setExportError(null);
+      const token = useAuthStore.getState().token;
+      const res = await fetch('/api/audit/export', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (!res.ok) {
+        throw new Error(`Export failed with status ${res.status}`);
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `audit_log_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setExportError(err.message || 'Failed to export CSV');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  if (user?.role !== 'MANAGER') {
     return (
       <div className="card" style={{ maxWidth: 480, margin: '40px auto', textAlign: 'center', padding: '32px 24px' }}>
         <h2 style={{ color: 'var(--accent-danger)', marginBottom: 8, fontSize: 18 }}>Access Denied</h2>
         <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-          You do not have permission to view system administration and audit logs.
+          System administration features require the <strong>MANAGER</strong> role. You are currently logged in as a <em>{user?.role || 'Guest'}</em>.
         </p>
       </div>
     );
@@ -227,75 +254,82 @@ export const AdminPage: React.FC = () => {
 
       {activeTab === 'audit' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* Actions & Verification Toolbar */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              {canAuditVerify && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleVerifyChain}
-                  disabled={isVerifying}
-                  data-testid="audit-verify-chain"
-                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-                >
-                  {isVerifying ? 'Verifying Chain...' : '🛡️ Verify Hash Chain Integrity'}
-                </button>
-              )}
-              {canAuditExport && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={handleExportCsv}
-                  data-testid="audit-export-csv"
-                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-                >
-                  📥 Export CSV
-                </button>
-              )}
+          {/* Integrity & Export Actions */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 12,
+              padding: '12px 16px',
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-color)',
+              borderRadius: 'var(--radius-md)'
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>Tamper-Evident SHA-256 Audit Chain</div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Every record is cryptographically linked to its predecessor. Verify chain integrity or export CSV.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleVerifyChain}
+                disabled={isVerifying}
+                data-testid="audit-verify-btn"
+                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                {isVerifying ? 'Verifying Chain...' : '🛡️ Verify Integrity'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleExportCsv}
+                disabled={isExporting}
+                data-testid="audit-export-btn"
+                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+              >
+                {isExporting ? 'Exporting...' : '📥 Export CSV'}
+              </button>
             </div>
           </div>
 
-          {/* Verification Status Banner */}
-          {verifyResult && verifyResult.ok && (
+          {/* Verification Result Banner */}
+          {verifyResult && (
             <div
-              className="alert alert-success"
-              data-testid="audit-verify-success"
+              data-testid={verifyResult.ok ? 'audit-verify-success' : 'audit-verify-failure'}
               style={{
                 padding: '12px 16px',
                 borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'rgba(46, 125, 50, 0.12)',
-                border: '1px solid #2e7d32',
-                color: '#2e7d32',
-                fontWeight: 600,
-                fontSize: 14
+                border: `1px solid ${verifyResult.ok ? 'var(--accent-success)' : 'var(--accent-danger)'}`,
+                backgroundColor: verifyResult.ok ? 'rgba(46, 125, 50, 0.08)' : 'rgba(211, 47, 47, 0.08)',
+                color: verifyResult.ok ? 'var(--accent-success)' : 'var(--accent-danger)',
+                fontSize: 13,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4
               }}
             >
-              Cryptographic Chain Intact: {verifyResult.checked} records verified, head SHA-256: {verifyResult.headHash || '...'}
+              <div style={{ fontWeight: 700, fontSize: 14 }}>
+                {verifyResult.ok
+                  ? `✅ Chain intact: ${verifyResult.checked} records verified`
+                  : `❌ Integrity failure at sequence ${verifyResult.brokenAtSeq}`}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+                {verifyResult.ok
+                  ? `Head Hash: ${verifyResult.headHash}`
+                  : `Chain integrity check failed at sequence number ${verifyResult.brokenAtSeq}. Possible database tampering detected.`}
+              </div>
             </div>
           )}
 
-          {verifyResult && !verifyResult.ok && (
-            <div
-              className="alert alert-danger"
-              data-testid="audit-verify-tamper"
-              style={{
-                padding: '12px 16px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'rgba(211, 47, 47, 0.12)',
-                border: '1px solid #d32f2f',
-                color: '#d32f2f',
-                fontWeight: 700,
-                fontSize: 14
-              }}
-            >
-              TAMPER DETECTED at seq #{verifyResult.brokenAtSeq}
-            </div>
-          )}
-
-          {verifyError && (
-            <div style={{ color: 'var(--accent-danger)', fontSize: 13, padding: '8px 12px' }}>
-              {verifyError}
+          {exportError && (
+            <div style={{ padding: '8px 12px', borderRadius: 4, background: '#fee', color: '#c00', fontSize: 13 }}>
+              {exportError}
             </div>
           )}
 
@@ -382,22 +416,22 @@ export const AdminPage: React.FC = () => {
                 <table className="table" data-testid="audit-table">
                   <thead>
                     <tr>
-                      <th style={{ width: 60 }}>Seq</th>
+                      <th style={{ width: 60 }}>#</th>
                       <th>Timestamp</th>
                       <th>Actor</th>
                       <th>Role</th>
                       <th>Action</th>
                       <th>Entity Type</th>
                       <th>Entity ID</th>
-                      <th>Hash</th>
+                      <th>Row Hash</th>
                       <th>Details</th>
                     </tr>
                   </thead>
                   <tbody>
                     {auditData.items.map((item) => (
                       <tr key={item.id}>
-                        <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, fontSize: 13 }}>
-                          #{item.seq ?? item.id}
+                        <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-secondary)' }}>
+                          {item.seq ?? item.id}
                         </td>
                         <td style={{ whiteSpace: 'nowrap', color: 'var(--text-secondary)', fontSize: 13 }}>
                           {new Date(item.at).toLocaleString()}
@@ -413,14 +447,14 @@ export const AdminPage: React.FC = () => {
                         <td>
                           <span style={{ fontFamily: 'var(--font-mono)' }}>{item.entity_id}</span>
                         </td>
-                        <td>
-                          <span
-                            className="badge badge-secondary"
-                            style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}
-                            title={item.row_hash || 'None'}
-                          >
-                            {item.row_hash ? `${item.row_hash.slice(0, 8)}...` : '-'}
-                          </span>
+                        <td style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-secondary)' }}>
+                          {item.row_hash ? (
+                            <span title={`Previous: ${item.prev_hash}\nRow: ${item.row_hash}`}>
+                              {item.row_hash.substring(0, 8)}...
+                            </span>
+                          ) : (
+                            <span style={{ color: 'var(--text-muted)' }}>legacy</span>
+                          )}
                         </td>
                         <td style={{ maxWidth: 300 }}>
                           <pre

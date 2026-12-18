@@ -6,8 +6,10 @@ export interface Engine3RequestOptions {
   path: string;
   body?: unknown;
   requestId?: string;
-  actor?: { id: number | string; role: string; [key: string]: any } | null;
+  actor?: { id: number; role: string; username?: string; display_name?: string } | null;
+  user?: { id: number; role: string; username?: string; display_name?: string } | null;
   idempotencyKey?: string;
+  headers?: Record<string, string>;
   timeoutMs?: number;
 }
 
@@ -19,12 +21,19 @@ export async function callEngine3<T>(opts: Engine3RequestOptions): Promise<{ sta
   const headers: Record<string, string> = {
     'content-type': 'application/json',
     'x-internal-token': config.INTERNAL_TOKEN,
-    'x-request-id': opts.requestId || crypto.randomUUID()
+    'x-request-id': opts.requestId || crypto.randomUUID(),
+    ...(opts.headers || {})
   };
 
-  if (opts.actor) {
-    headers['x-actor-id'] = opts.actor.id.toString();
-    headers['x-actor-role'] = opts.actor.role;
+  const effectiveActor = opts.actor || opts.user;
+  if (effectiveActor) {
+    headers['x-actor-id'] = effectiveActor.id.toString();
+    headers['x-actor-role'] = effectiveActor.role;
+    if (effectiveActor.username) {
+      headers['x-actor-username'] = effectiveActor.username;
+    } else if (effectiveActor.display_name) {
+      headers['x-actor-username'] = effectiveActor.display_name;
+    }
   }
   if (opts.idempotencyKey) {
     headers['x-idempotency-key'] = opts.idempotencyKey;
@@ -43,10 +52,12 @@ export async function callEngine3<T>(opts: Engine3RequestOptions): Promise<{ sta
     const json = (await res.json().catch(() => null)) as any;
 
     if (!res.ok) {
-      if (json && json.error && json.error.code) {
-        throw new DomainError(json.error.code as ErrorCode, json.error.message, json.error.details);
+      const code = json?.error?.code || json?.code;
+      const message = json?.error?.message || (typeof json?.error === 'string' ? json.error : json?.message) || `Engine 3 returned HTTP ${res.status}`;
+      if (code) {
+        throw new DomainError(code as ErrorCode, message, json?.details || json?.error?.details);
       }
-      throw new DomainError('ENGINE3_UNAVAILABLE', `Engine 3 returned HTTP ${res.status}`);
+      throw new DomainError('ENGINE3_UNAVAILABLE', message);
     }
 
     return { status: res.status, data: json as T };

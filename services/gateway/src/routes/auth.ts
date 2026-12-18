@@ -41,7 +41,7 @@ authRouter.post('/api/auth/login', async (req, res, next) => {
         shift
       },
       config.JWT_SECRET,
-      { expiresIn: '12h' }
+      { expiresIn: '8h' }
     );
 
     res.json({
@@ -67,7 +67,7 @@ authRouter.post('/api/auth/dev-switch', async (req, res, next) => {
       res.status(403).json({
         error: 'Dev switch disabled',
         code: 'FORBIDDEN',
-        details: { reason: 'DEMO_MODE not enabled' }
+        details: { reason: 'DEMO_MODE=true required and disabled in production' }
       });
       return;
     }
@@ -108,7 +108,7 @@ authRouter.post('/api/auth/dev-switch', async (req, res, next) => {
         shift
       },
       config.JWT_SECRET,
-      { expiresIn: '12h' }
+      { expiresIn: '8h' }
     );
 
     res.json({

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../api/client.js';
-import { MissionDto } from '@dark-storage/shared';
+import { MissionDto, can } from '@dark-storage/shared';
+import { useAuthStore } from '../stores/authStore.js';
 
 export interface BinLayout {
   code: string;
@@ -45,10 +46,17 @@ export interface MissionsListResponse {
  * Shared hook to load warehouse layout.
  * Shares the single React Query cache key ['warehouse', 'layout'] across all views.
  */
-export function useWarehouseLayout() {
+export function useWarehouseLayout(enabled = true) {
+  const { user, permissions } = useAuthStore();
+  const canView = can(
+    { role: user?.role, permissions: permissions && permissions.length > 0 ? permissions : user?.permissions },
+    'inventory:view'
+  );
+
   return useQuery<WarehouseLayoutResponse>({
     queryKey: ['warehouse', 'layout'],
     queryFn: () => apiFetch<WarehouseLayoutResponse>('/api/warehouse/layout'),
+    enabled: Boolean(enabled && canView),
     refetchOnWindowFocus: true
   });
 }
@@ -71,9 +79,14 @@ export function useMissionRoute(ref?: string | null) {
  * Key ['missions'] is invalidated by realtime WebSocket mission events.
  */
 export function useActiveMissions() {
+  const user = useAuthStore((s) => s.user);
+  const perms = user?.permissions || [];
+  const canView = perms.includes('order:view') || perms.includes('pick:execute');
+
   return useQuery<MissionsListResponse>({
     queryKey: ['missions'],
     queryFn: () => apiFetch<MissionsListResponse>('/api/missions?page_size=100'),
+    enabled: canView,
     refetchOnWindowFocus: true
   });
 }

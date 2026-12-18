@@ -57,7 +57,7 @@ export function createDispatchRouter(db: Database.Database): Router {
   router.get('/internal/v1/dispatch/demo-otp/:orderRef', (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orderRef } = req.params;
-      const result = getDemoOtp(orderRef);
+      const result = getDemoOtp(orderRef, db);
       res.json(result);
     } catch (err) {
       next(err);
