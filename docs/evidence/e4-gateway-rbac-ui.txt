@@ -1,0 +1,66 @@
+﻿
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mD:/mini project final[39m
+
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mP9-T01: Pack a fully picked order -> PCK-0001; order COMPLETED, FULL, completed_at set; audit + events; inventory snapshot identical
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mP9-T02: Pack twice: same key returns replay / different key throws ORDER_STATE_INVALID; exactly one packing record
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mP9-T03: Pack orders in RESERVED, ASSIGNED, PICKING throws ORDER_STATE_INVALID
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mP9-T04: Order with accepted shortfall: STAFF (403) / MANAGER without flag (PACK_INCOMPLETE) / MANAGER with flag (COMPLETED, PARTIAL)
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mP9-T05: Force an order to PICKED while stop is PENDING / exception is OPEN throws PACK_INCOMPLETE
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mP9-T06: All lines short and accepted -> pack throws PACK_INCOMPLETE {NOTHING_PICKED}; cancel works
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mP9-T07: Corrupt qty_picked in test DB then pack throws INVENTORY_DRIFT with no state change
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mP9-T09: GET /packing/queue returns only PICKED orders with accurate lines, preview, approval flag[33m 322[2mms[22m[39m
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mP9-T10: Dashboard metrics equal independent SQL aggregates across every field[33m 350[2mms[22m[39m
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mP9-T11: Dashboard "today" boundaries (UTC) properly partitions entries created on different dates
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mP9-T14: Web contracts: packing table lines, STAFF cannot approve partial, manager checkbox, dashboard tiles
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mPhase 9 Live HTTP Stack Tests[2m > [22mP9-T08: Pack as PICKER or OPERATOR via Gateway returns 403 Forbidden or 410 for removed route
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mPhase 9 Live HTTP Stack Tests[2m > [22mP9-T12: Audit endpoint: non-manager returns 403; manager query returns filtered log entries
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mPhase 9 Live HTTP Stack Tests[2m > [22mP9-T13: GET /api/admin/integrity after warehouse flow returns ok: true with all checks PASS
+ [32m✓[39m tests/phase9/phase9.test.ts[2m > [22mPhase 9 Packing, Dashboard, and Audit Tests[2m > [22mPhase 9 Live HTTP Stack Tests[2m > [22mP9-T15: Live stack: old assign and pack shortcut routes return 410
+ [32m✓[39m tests/integration/packFlow.test.ts[2m > [22mPack Bench and Dispatch Handover Flow Integration Tests[2m > [22mHappy path: Receive -> Putaway -> Order -> Pick -> Pack -> Weigh -> Stage -> Handover with OTP[33m 577[2mms[22m[39m
+ [32m✓[39m tests/integration/packFlow.test.ts[2m > [22mPack Bench and Dispatch Handover Flow Integration Tests[2m > [22mNegative test: cannot open pack session if order is not PICKED (409)[33m 397[2mms[22m[39m
+ [32m✓[39m tests/integration/packFlow.test.ts[2m > [22mPack Bench and Dispatch Handover Flow Integration Tests[2m > [22mNegative test: SoD violation when order creator attempts to pack (403)[33m 389[2mms[22m[39m
+ [32m✓[39m tests/integration/packFlow.test.ts[2m > [22mPack Bench and Dispatch Handover Flow Integration Tests[2m > [22mNegative test: scanning item not in order fails with 422 PACK_ITEM_NOT_IN_ORDER[33m 389[2mms[22m[39m
+ [32m✓[39m tests/integration/packFlow.test.ts[2m > [22mPack Bench and Dispatch Handover Flow Integration Tests[2m > [22mNegative test: overscan beyond required quantity fails with 422 PACK_ITEM_OVERSCAN[33m 430[2mms[22m[39m
+ [32m✓[39m tests/integration/packFlow.test.ts[2m > [22mPack Bench and Dispatch Handover Flow Integration Tests[2m > [22mNegative test: scale weight outside tolerance throws 422 WEIGHT_MISMATCH[33m 479[2mms[22m[39m
+ [32m✓[39m tests/integration/packFlow.test.ts[2m > [22mPack Bench and Dispatch Handover Flow Integration Tests[2m > [22mNegative test: 3 wrong OTP attempts locks handover (409 OTP_LOCKED); Manager regen unlocks[33m 500[2mms[22m[39m
+ [32m✓[39m tests/integration/packFlow.test.ts[2m > [22mPack Bench and Dispatch Handover Flow Integration Tests[2m > [22mDamaged item flagging moves stock to QUAR and auto-creates high-priority REPICK task[33m 482[2mms[22m[39m
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mManager Forbidden Actions (Floor Execution)[2m > [22mMANAGER gets 403 FORBIDDEN on POST /api/receipts
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mManager Forbidden Actions (Floor Execution)[2m > [22mMANAGER gets 403 FORBIDDEN on POST /api/putaway
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mManager Forbidden Actions (Floor Execution)[2m > [22mMANAGER gets 403 FORBIDDEN on POST /api/inventory/relocate
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mManager Forbidden Actions (Floor Execution)[2m > [22mMANAGER gets 403 FORBIDDEN on POST /api/missions/claim-next
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mManager Forbidden Actions (Floor Execution)[2m > [22mMANAGER gets 403 FORBIDDEN on POST /api/pick-stops/1/scan-bin
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mManager Forbidden Actions (Floor Execution)[2m > [22mMANAGER gets 403 FORBIDDEN on POST /api/pick-stops/1/scan-item
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mManager Forbidden Actions (Floor Execution)[2m > [22mMANAGER gets 403 FORBIDDEN on POST /api/pick-stops/1/scan-tote
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mManager Forbidden Actions (Floor Execution)[2m > [22mMANAGER gets 403 FORBIDDEN on POST /api/floor-tasks/TSK-001/count
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mManager Forbidden Actions (Floor Execution)[2m > [22mMANAGER gets 403 FORBIDDEN on POST /api/floor-tasks/TSK-001/relocate
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mPicker Forbidden Actions (Order/Inventory/Audit Visibility)[2m > [22mPICKER gets 403 FORBIDDEN on GET /api/orders
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mPicker Forbidden Actions (Order/Inventory/Audit Visibility)[2m > [22mPICKER gets 403 FORBIDDEN on GET /api/inventory/summary
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mPicker Forbidden Actions (Order/Inventory/Audit Visibility)[2m > [22mPICKER gets 403 FORBIDDEN on GET /api/audit
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mOperator Forbidden Actions (Customer Order Management)[2m > [22mOPERATOR gets 403 FORBIDDEN on GET /api/orders
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mOperator Forbidden Actions (Customer Order Management)[2m > [22mOPERATOR gets 403 FORBIDDEN on POST /api/orders
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mStaff Forbidden Actions (Inbound & Outbound Order Creation)[2m > [22mSTAFF gets 403 FORBIDDEN on POST /api/receipts
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mStaff Forbidden Actions (Inbound & Outbound Order Creation)[2m > [22mSTAFF gets 403 FORBIDDEN on POST /api/putaway
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mStaff Forbidden Actions (Inbound & Outbound Order Creation)[2m > [22mSTAFF gets 403 FORBIDDEN on POST /api/orders
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mD11 Removed Shortcut Endpoints (410 ENDPOINT_REMOVED)[2m > [22mPOST /api/orders/:ref/pack returns 410 with replacement /api/packing/open
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mD11 Removed Shortcut Endpoints (410 ENDPOINT_REMOVED)[2m > [22mPOST /api/packing/:ref/pack returns 410 with replacement /api/packing/open
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mD11 Removed Shortcut Endpoints (410 ENDPOINT_REMOVED)[2m > [22mPOST /api/pick-stops/:stopRef/confirm returns 410 with replacement /api/pick-stops/:stopRef/scan-bin
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mD11 Removed Shortcut Endpoints (410 ENDPOINT_REMOVED)[2m > [22mPOST /api/inventory/bins/:code/recount returns 410 with replacement /api/floor-tasks/:ref/count
+ [32m✓[39m tests/integration/rbac.test.ts[2m > [22mP2-T6: RBAC Enforcement and Endpoint Removals[2m > [22mD11 Removed Shortcut Endpoints (410 ENDPOINT_REMOVED)[2m > [22mPOST /api/orders/:ref/assign returns 410 with replacement /api/missions/claim-next
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mdefines the exact four roles
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mcontains expected permissions for all four roles
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mSegregation of Duties & Permission Restrictions[2m > [22mMANAGER must NEVER have physical floor execution permissions
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mSegregation of Duties & Permission Restrictions[2m > [22mMANAGER has supervisory, configuration, and approval permissions
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mSegregation of Duties & Permission Restrictions[2m > [22mOPERATOR cannot access order creation, cancellation, or adjustment approval
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mSegregation of Duties & Permission Restrictions[2m > [22mOPERATOR has inbound, putaway, relocate, count, and task claim permissions
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mSegregation of Duties & Permission Restrictions[2m > [22mPICKER has narrow mission claiming and picking execution permissions only
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mSegregation of Duties & Permission Restrictions[2m > [22mSTAFF can pack and hand over dispatch, but cannot pick or alter warehouse stock
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mcan() helper behaviour[2m > [22mreturns false for null or undefined user
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mcan() helper behaviour[2m > [22mreturns false for empty object or invalid role
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mcan() helper behaviour[2m > [22mprefers explicit permissions array when present on user object
+ [32m✓[39m tests/unit/permissions.test.ts[2m > [22mPhase 1: Shared Permissions Unit Tests[2m > [22mcan() helper behaviour[2m > [22mfalls back to ROLE_PERMISSIONS when permissions array is omitted
+
+[2m Test Files [22m [1m[32m4 passed[39m[22m[90m (4)[39m
+[2m      Tests [22m [1m[32m57 passed[39m[22m[90m (57)[39m
+[2m   Start at [22m 10:32:58
+[2m   Duration [22m 13.81s[2m (transform 864ms, setup 0ms, collect 2.43s, tests 9.75s, environment 1ms, prepare 582ms)[22m
+

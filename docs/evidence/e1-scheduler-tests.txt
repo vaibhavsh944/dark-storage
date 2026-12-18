@@ -1,0 +1,39 @@
+﻿
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mD:/mini project final[39m
+
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T01: Engine 1: enqueue task with a fake executor: QUEUED -> RUNNING -> SUCCEEDED, events verify[33m 628[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T02: Same idempotency_key twice returns existing task and creates only one DB record[33m 507[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T03: Resource r held; enqueue LOW then URGENT on r; release -> URGENT executes first[33m 514[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T04: Aging calculation: LOW waiting 8 min vs fresh NORMAL -> LOW outranks NORMAL
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T05: Task A locks [x,y], Task B locks [y,x]: no deadlock, locks table never contains a partial set[33m 642[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T06: High-ranked task blocked on r1; stream of LOW tasks on r1 -> High task runs first once r1 frees[33m 527[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T07: 6 tasks on distinct resources: at most 4 RUNNING simultaneously; all 6 succeed[33m 637[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T08: Executor returns 4xx: transitions immediately to FAILED, no retry, error_code preserved, locks released[33m 495[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T09: Executor 5xx retries with backoff up to 3 attempts, then FAILED ENGINE3_UNAVAILABLE[33m 886[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T10: Insert an expired lock for a dead holder: sweeper removes it, new task acquires[33m 507[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T12: Queued tasks survive Engine 1 restart and are executed in original priority/time order[33m 491[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T13: Put-away 50 into empty valid bin: staged 0, bin 50, receipt PUT_AWAY, movement PUTAWAY, PUT-0001, audit, events[33m 545[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T14: Partial put-away 20 of 50, then 30: staged 30 -> 0, receipt PARTIALLY_PUT_AWAY -> PUT_AWAY[33m 536[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T15: qty > staged throws INSUFFICIENT_STAGED_STOCK; nothing changed[33m 521[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T16: Destination holds another SKU: throws SKU_CONFLICT; staged qty unchanged[33m 497[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T17: Over capacity / blocked bin / HAZMAT mismatch throw correct errors with state unchanged[33m 504[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T18: Accept recommendation vs manually pick another valid bin sets selection_mode RECOMMENDED vs MANUAL[33m 508[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T19: Stale recommendation rejected by Engine 3 transaction when bin fills concurrently[33m 541[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T23: hooks.afterStep throws: full atomic rollback, ledger, bins, sequences unchanged[33m 529[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T26: Relocate: unreserved stock moves cleanly; reserved stock rejects; dest other SKU rejects; source emptied[33m 507[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mP5-T30: Demo seed (twice): first run succeeds; second run refuses; integrity checks I01-I06 pass[33m 704[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T20: Repeat the same POST /api/putaways with the same key returns identical result, one put-away[33m 3427[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T21: Two parallel POSTs with identical key execute exactly once
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T22: Two parallel put-aways of 70 into one 120-capacity bin: exactly one succeeds, other fails CAPACITY_EXCEEDED
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T24: Stop Engine 1 -> 503 ENGINE1_UNAVAILABLE; restart -> repeat with same key succeeds[33m 1772[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T28: RBAC: PICKER cannot POST putaway (403); OPERATOR ok; GET /api/tasks is MANAGER only
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T29: Web component verification: AllocationModal and Putaways tab contracts
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T11: Crash recovery on Engine 1 restart cleans locks and re-queues tasks safely[33m 507[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T25: Task retries on Engine 3 temporary failure and completes cleanly[33m 616[2mms[22m[39m
+ [32m✓[39m tests/phase5/phase5.test.ts[2m > [22mPhase 5 Engine 1 Scheduler + Put-away Tests[2m > [22mFull 4-Service Stack Integration Tests[2m > [22mP5-T27: Slow executor: Gateway returns 202 { task_id }, polling reaches SUCCEEDED
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m30 passed[39m[22m[90m (30)[39m
+[2m   Start at [22m 10:32:30
+[2m   Duration [22m 21.52s[2m (transform 778ms, setup 0ms, collect 1.20s, tests 19.65s, environment 1ms, prepare 212ms)[22m
+

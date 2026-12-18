@@ -1,0 +1,29 @@
+﻿
+> dark-storage-wms@1.0.0 verify:integrity
+> tsx scripts/verify-integrity.ts
+
+Running integrity checks on ./data/warehouse.db...
+[PASS] I01: stock bounds
+[PASS] I02: reserved = Σ outstanding HELD
+[PASS] I03: sku ⇔ qty
+[PASS] I04: bin qty = ledger
+[PASS] I05: staging = ledger
+[PASS] I06: put-away totals
+[PASS] I07: picked = consumed
+[PASS] I08: terminal orders hold nothing
+[PASS] I09: completed missions finished
+[PASS] I10: held reservations have a live stop
+[PASS] I11: foreign keys
+[PASS] I12: sqlite integrity
+[PASS] I13: one SKU per reserved SKU
+Integrity checks PASSED.
+Gateway (4000): 200 {"status":"ok","service":"gateway"}
+Engine 1 (4001): 200 {"status":"ok","service":"engine1-scheduler"}
+Engine 2 (4002): 200 {"status":"ok","service":"engine2-optimizer"}
+Engine 3 (4003): 200 {"status":"ok","service":"engine3-inventory"}
+E4 RBAC Manager GET /api/orders -> 200
+E4 RBAC Picker GET /api/orders -> 403 {"error":{"code":"FORBIDDEN","message":"FORBIDDEN: Permission denied. Required: order:view","request_id":"a631b128-10ee-4a1c-a8b8-ce2d61651187"},"code":"FORBIDDEN"}
+E3 GET /api/ledger/reconcile -> 200 {"ok":true,"zeroSumOk":true,"mismatches":[],"drift_count":0,"drifts":[]}
+E3 GET /api/audit/verify -> 200 {"ok":true,"checked":284,"brokenAtSeq":null,"headHash":"1b2c698d3e98edb61bb5d7591bfd3163f494e44bf1796523f679d905677eedce"}
+E1 GET /api/tasks?page_size=3 -> 200 {"tasks":[{"id":"af73d2b0-2e71-42d1-8c63-13b7c499590e","type":"PUTAWAY","status":"SUCCEEDED","priority":2,"attempts":1,"http_status":201,"result":{"ref":"PUT-0039","receipt_ref":"RCV-0017","receipt_line_id":39,"sku":"SKU013","product_name":"USB Flash Drive 64GB","qty":10,"source":"Receiving staging (RCV-0017)","dest_shelf":"A-05-L","dest_bin":"A-05-L-2","selection_mode":"RECOMMENDED","movement_ref
+E2 POST /api/placement/recommend -> 200 {"receipt_line":{"line_id":37,"receipt_ref":"RCV-0015","sku":"SKU001","product_name":"Wireless Mouse","qty_staged":20},"recommended":{"bin_code":"B-02-L-2","shelf_code":"B-02-L","level":2,"capacity":100,"current_qty":10,"current_sku":"SKU001","free_capacity":90,"can_fit_full":true,"suggested_qty":20,"distance":46,"score":90.73,"breakdown":[{"factor":"velocity","weight":0.3,"value":1,"contribution":30,"applied":true,"note":"Estimated from product ABC velocity class."},{"factor":"zone","weight":0.2,"value":1,"contribution":20,"applied":true,"note":"Active pick-face bin (highest pick accessibility) + SKU consolidation match"},{"factor":"capacity","weight":0.15,"value":0.8,"contribution":12,"applied":true,"note":"Full 20 units fit (utilization 30%)"},{"factor":"distance","weight":0.15,"value":0.582,"contribution":8.73,"applied":true,"note":"46.0m from receiving dock"},{"factor":"weight_level","weight":0.1,"value":1,"contribution":10,"applied":true,"note":"Lightweight product (120g) on Level 2"},{"factor":"compat","weight":0.1,"value":1,"contribution":10,"applied":true,"neutral":false,"note":"1/1 neighbouring bins share category"}],"reason":"Lightweight product (120g) suited for Level 2; Accessible PICK_FACE bin; Consolidates existing SKU stock with full 20 units fitting; 46.0m from receiving."},"rejected_summary":{"SKU_CONFLICT":24,"BIN_BLOCKED":1,"BIN_DAMAGED":1,"BIN_FROZEN":0,"SHELF_UNAVAILABLE":4,"STORAGE_CLASS_MISMATCH":16,"TEMPERATURE_MISMATCH":0,"BIN_FULL":0,"INSUFFICIENT_CAPACITY":0,"RECOUNT_REQUIRED":0}}
